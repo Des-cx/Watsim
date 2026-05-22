@@ -1,0 +1,41 @@
+name: watsim
+description: Watsim — Simple. Secure. Smart.
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.6
+  image_picker: ^1.1.2
+  file_picker: ^8.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/logo_white.png
+    - assets/images/logo_green.png
+    - assets/images/logo_mixed.png
+    - assets/images/orange-money.png
+    - assets/images/momo.png
+    - assets/images/Wave.png
+    - assets/images/Partner_1 (1).png
+    - assets/images/Partner_1 (2).png
+    - assets/images/Partner_1 (3).png
+  fonts:
+    - family: DM Sans
+      fonts:
+        - asset: assets/fonts/DMSans-Regular.ttf
+        - asset: assets/fonts/DMSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/DMSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/DMSans-Bold.ttf
+          weight: 700
