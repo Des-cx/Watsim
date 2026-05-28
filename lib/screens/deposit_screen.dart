@@ -114,6 +114,7 @@ class _DepositScreenState extends State<DepositScreen> {
   /// Shows the "office confirm" simulation sheet — in production this would
   /// be an admin action, not a user-facing button.
   void _showOfficeConfirmSheet() {
+    final lang = LanguageProvider.of(context);
     final ctrlAmount = TextEditingController(text: _cashRequestedAmount.toString());
     showModalBottomSheet(
       context: context,
@@ -144,15 +145,15 @@ class _DepositScreenState extends State<DepositScreen> {
                       color: AppColors.primaryGreen, size: 22),
                 ),
                 const SizedBox(width: 12),
-                const Column(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Office Confirmation',
+                    Text(lang.officeConfirmation,
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary)),
-                    Text('Watsim Official — Internal',
+                    Text(lang.watsimOfficialInternal,
                         style: TextStyle(
                             fontSize: 12, color: AppColors.textSecondary)),
                   ],
@@ -182,7 +183,7 @@ class _DepositScreenState extends State<DepositScreen> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel'),
+                    child: Text(lang.cancel),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -195,7 +196,7 @@ class _DepositScreenState extends State<DepositScreen> {
                       Navigator.pop(context);
                       _simulateOfficeConfirm(collectedAmount: collected);
                     },
-                    child: const Text('Confirm Receipt'),
+                    child: Text(lang.confirmReceipt2),
                   ),
                 ),
               ]),
@@ -314,7 +315,7 @@ class _DepositScreenState extends State<DepositScreen> {
                       Icon(Icons.construction_rounded,
                           size: 16, color: Colors.grey.shade600),
                       const SizedBox(width: 8),
-                      Text('Demo: Simulate Office Action',
+                      Text(lang.demoSimulateOffice,
                           style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -327,7 +328,7 @@ class _DepositScreenState extends State<DepositScreen> {
                         onPressed: _showOfficeConfirmSheet,
                         icon: const Icon(Icons.admin_panel_settings_rounded,
                             size: 18),
-                        label: const Text('Office Confirms Receipt'),
+                        label: Text(lang.officeConfirmsReceipt),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.primaryGreen,
                           side: const BorderSide(color: AppColors.primaryGreen),
@@ -402,7 +403,7 @@ class _DepositScreenState extends State<DepositScreen> {
                       const Icon(Icons.handshake_rounded,
                           color: Color(0xFF4CAF50), size: 18),
                       const SizedBox(width: 8),
-                      const Text('How Pay in Cash works',
+                      Text(lang.howPayCashWorks,
                           style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -759,8 +760,8 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                   NotificationState.instance.onWithdrawalCompleted(_amount);
                   _showSuccess(context, 'Withdrawal initiated!');
                 } catch (_) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Insufficient funds'), backgroundColor: Colors.redAccent));
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(lang.insufficientFunds), backgroundColor: Colors.redAccent));
                 }
               },
               child: Text(lang.withdrawBtn),
@@ -899,8 +900,8 @@ class _TransferScreenState extends State<TransferScreen> {
                   NotificationState.instance.onTransferSent('Recipient', _amount);
                   _showSuccess(context, 'Transfer successful!');
                 } catch (_) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Insufficient funds'), backgroundColor: Colors.redAccent));
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(lang.insufficientFunds), backgroundColor: Colors.redAccent));
                 }
               },
               child: Text(lang.transferBtn),
@@ -939,10 +940,10 @@ class BalanceCheckScreen extends StatelessWidget {
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
+                    children: [
                       Icon(Icons.trending_up_rounded, color: AppColors.primaryGreen, size: 16),
                       SizedBox(width: 4),
-                      Text('+2.4% this month',
+                      Text(lang.growthThisMonth,
                           style: TextStyle(color: AppColors.primaryGreen, fontSize: 13, fontWeight: FontWeight.w600)),
                     ],
                   ),

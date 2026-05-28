@@ -637,6 +637,48 @@ class NotificationState extends ChangeNotifier {
  ));
  }
 
+ void onDeliveryRequested(String productName) {
+ _addNotification(AppNotification(
+ id:'dlv_req_${DateTime.now().millisecondsSinceEpoch}',
+ title:'Delivery Requested',
+ body:'Your delivery request for $productName has been received. You will receive your product shortly.',
+ type:'transaction',
+ iconCodePoint: 0xe558, // local_shipping
+ iconColor: 0xFF1565C0,
+ timestamp: DateTime.now(),
+ ));
+ Future.delayed(const Duration(seconds: 2), () {
+ addMessageToConversation('watsim_support', AppMessage(
+ id:'msg_dlv_req_${DateTime.now().millisecondsSinceEpoch}',
+ conversationId:'watsim_support',
+ text:'Your delivery request for $productName has been confirmed! Our team is preparing your shipment and you will receive it shortly. Thank you for using WatSim!',
+ isMe: false,
+ timestamp: DateTime.now(),
+ ));
+ });
+ }
+
+ void onDeliveryCompleted(String productName) {
+ _addNotification(AppNotification(
+ id:'dlv_done_${DateTime.now().millisecondsSinceEpoch}',
+ title:'Product Delivered! 🎉',
+ body:'$productName was successfully delivered. Thank you for using WatSim!',
+ type:'transaction',
+ iconCodePoint: 0xe876, // check_circle
+ iconColor: 0xFF00A86B,
+ timestamp: DateTime.now(),
+ ));
+ Future.delayed(const Duration(seconds: 1), () {
+ addMessageToConversation('watsim_support', AppMessage(
+ id:'msg_dlv_done_${DateTime.now().millisecondsSinceEpoch}',
+ conversationId:'watsim_support',
+ text:'$productName was successfully delivered to you! We hope you enjoy it. Thank you for using WatSim — it\'s been a pleasure serving you! 🎉',
+ isMe: false,
+ timestamp: DateTime.now(),
+ ));
+ });
+ }
+
  void addGenericNotification(String title, String body) {
  _addNotification(AppNotification(
  id:'gen_${DateTime.now().millisecondsSinceEpoch}',

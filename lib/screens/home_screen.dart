@@ -12,6 +12,7 @@ import 'bnpl_simulator_screen.dart';
 import 'wallet_screen.dart';
 import 'order_detail_screen.dart';
 import 'notifications_screen.dart';
+import 'profile_screen.dart';
 import '../services/language_service.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -25,18 +26,66 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _balanceVisible = true;
   bool _showAllPayments = false;
   int _notifCount = 0;
+  int _slideshowIndex = 0;
+  late final PageController _slideshowController;
+
+  static const _slideshowItems = [
+    _SlideshowItem(
+      imageUrl: 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab?w=800&q=80',
+      name: 'iPhone 15 Pro',
+      price: '850,000 FCFA',
+      monthly: 'from 141,700 FCFA/mo',
+    ),
+    _SlideshowItem(
+      imageUrl: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=800&q=80',
+      name: 'MacBook Pro M2',
+      price: '1,200,000 FCFA',
+      monthly: 'from 200,000 FCFA/mo',
+    ),
+    _SlideshowItem(
+      imageUrl: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&q=80',
+      name: 'Sony WH-1000XM5',
+      price: '249,000 FCFA',
+      monthly: 'from 41,500 FCFA/mo',
+    ),
+    _SlideshowItem(
+      imageUrl: 'https://images.unsplash.com/photo-1593305841991-05c297ba4575?w=800&q=80',
+      name: 'Samsung QLED 55"',
+      price: '450,000 FCFA',
+      monthly: 'from 75,000 FCFA/mo',
+    ),
+  ];
 
   @override
   void initState() {
     super.initState();
+    _slideshowController = PageController();
     _notifCount = NotificationState.instance.unreadCount;
     NotificationState.instance.addListener(_onNotifChanged);
     OrderState.instance.addListener(_onOrderChanged);
     WalletState.instance.addListener(_onOrderChanged);
+    // Auto-advance slideshow every 3.5 seconds
+    Future.delayed(Duration.zero, _startSlideshow);
+  }
+
+  void _startSlideshow() {
+    Future.doWhile(() async {
+      await Future.delayed(const Duration(milliseconds: 3500));
+      if (!mounted) return false;
+      final next = (_slideshowIndex + 1) % _slideshowItems.length;
+      setState(() => _slideshowIndex = next);
+      _slideshowController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+      );
+      return true;
+    });
   }
 
   @override
   void dispose() {
+    _slideshowController.dispose();
     NotificationState.instance.removeListener(_onNotifChanged);
     OrderState.instance.removeListener(_onOrderChanged);
     WalletState.instance.removeListener(_onOrderChanged);
@@ -53,15 +102,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Map<String, dynamic>> get _allPayments {
     return OrderState.instance.orders
-        .where((o) => !o.isFullyPaid) // hide completed orders
+        .where((o) => !o.isDemo)
         .map((o) => {
               'icon': o.product.icon,
               'title': o.product.name,
-              'sub': o.nextPaymentLabel,
+              'sub': o.contributionEndLabel,
               'amount': o.monthlyFormatted,
               'imageUrl': o.product.imageUrl,
               'order': o,
               'isPaid': o.isCurrentInstallmentPaid,
+              'isFullyPaid': o.isFullyPaid,
             })
         .toList();
   }
@@ -79,11 +129,17 @@ class _HomeScreenState extends State<HomeScreen> {
         automaticallyImplyLeading: false,
         leading: Padding(
           padding: const EdgeInsets.only(left: 14),
-          child: CircleAvatar(
-            radius: 18,
-            backgroundColor: AppColors.primaryGreen.withOpacity(0.2),
-            backgroundImage: const NetworkImage(
-              'https://i.pravatar.cc/150?img=12',
+          child: GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            ),
+            child: CircleAvatar(
+              radius: 18,
+              backgroundColor: AppColors.primaryGreen.withOpacity(0.2),
+              backgroundImage: const NetworkImage(
+                'https://i.pravatar.cc/150?img=12',
+              ),
             ),
           ),
         ),
@@ -91,8 +147,8 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
-          children: const [
-            Text('Hello, Jean Bakari',
+          children: [
+            Text(lang.helloUser,
                 style: TextStyle(
                     color: AppColors.white,
                     fontSize: 16,
@@ -219,7 +275,72 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
+                  // ── Credit Score row ─────────────────────────────
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              CircularProgressIndicator(
+                                value: 0.75,
+                                strokeWidth: 4,
+                                backgroundColor: Colors.white24,
+                                valueColor: AlwaysStoppedAnimation(
+                                    AppColors.primaryGreen),
+                              ),
+                              Text('75%',
+                                  style: TextStyle(
+                                      fontSize: 7,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(lang.creditScore,
+                                  style: const TextStyle(
+                                      color: Colors.white60,
+                                      fontSize: 11)),
+                              const SizedBox(height: 2),
+                              Row(
+                                children: [
+                                  const Text('750',
+                                      style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700)),
+                                  const SizedBox(width: 6),
+                                  Text(lang.excellent,
+                                      style: const TextStyle(
+                                          color: AppColors.primaryGreen,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600)),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.credit_score_rounded,
+                            color: AppColors.primaryGreen, size: 18),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   // ── Deposit CTA ─────────────────────────────────
                   GestureDetector(
                     onTap: () => Navigator.push(
@@ -265,190 +386,127 @@ class _HomeScreenState extends State<HomeScreen> {
 
             const SizedBox(height: 20),
 
-            // ── BNPL Credit Card (tappable → BnplSimulatorScreen) ────
-            Builder(builder: (context) {
-              const int creditLimit = 150000;
-              final int usedCredit = OrderState.instance.orders
-                  .where((o) => !o.isDemo)
-                  .fold(0, (sum, o) => sum + o.basePrice);
-              final int availableCredit = (creditLimit - usedCredit).clamp(0, creditLimit);
-              final double usedFraction = (usedCredit / creditLimit).clamp(0.0, 1.0);
-              final bool isOverLimit = usedCredit > creditLimit;
-              final bool hasOrders = OrderState.instance.orders.isNotEmpty;
-              final int usedPercent = (usedFraction * 100).round();
-
-              // Format helper: 150000 → "150,000"
-              String fmt(int v) {
-                final s = v.toString();
-                if (s.length <= 3) return s;
-                final cut = s.length % 3;
-                final parts = <String>[];
-                if (cut > 0) parts.add(s.substring(0, cut));
-                for (int i = cut; i < s.length; i += 3) {
-                  parts.add(s.substring(i, i + 3));
-                }
-                return parts.join(',');
-              }
-
-              return GestureDetector(
-                onTap: () => Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const MainShell(initialIndex: 1))),
-                child: AppCard(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            // ── Buy Now Slideshow Banner ──────────────────────────────
+            GestureDetector(
+              onTap: () => Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const MainShell(initialIndex: 1))),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: SizedBox(
+                  height: 180,
+                  child: Stack(
                     children: [
-                      // ── Header row ──────────────────────────────────
-                      Row(
-                        children: [
-                          Icon(
-                            isOverLimit
-                                ? Icons.warning_amber_rounded
-                                : Icons.credit_score_rounded,
-                            color: isOverLimit
-                                ? Colors.orange
-                                : AppColors.primaryGreen,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(lang.bnplCreditHome,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textPrimary)),
-                          ),
-                          StatusChip(
-                              label: isOverLimit ? lang.overLimit : lang.active,
-                              color: isOverLimit
-                                  ? Colors.orange.withOpacity(0.12)
-                                  : AppColors.primaryGreen.withOpacity(0.12),
-                              textColor: isOverLimit
-                                  ? Colors.orange
-                                  : AppColors.secondaryGreen),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // ── State-dependent body ─────────────────────────
-                      if (!hasOrders) ...[
-                        // No orders yet — show clean available credit message
-                        Text(
-                          '${lang.availableCredit} ${fmt(creditLimit)} FCFA',
-                          style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          lang.shopInstallments,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.textSecondary),
-                        ),
-                      ] else if (isOverLimit) ...[
-                        // Over-limit warning
-                        Text(
-                          '${fmt(usedCredit)} / ${fmt(creditLimit)} FCFA',
-                          style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.orange.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
+                      // ── Page view of product slides ──
+                      PageView.builder(
+                        controller: _slideshowController,
+                        itemCount: _slideshowItems.length,
+                        onPageChanged: (i) => setState(() => _slideshowIndex = i),
+                        itemBuilder: (ctx, i) {
+                          final item = _slideshowItems[i];
+                          return Stack(
+                            fit: StackFit.expand,
                             children: [
-                              const Icon(Icons.info_outline_rounded,
-                                  color: Colors.orange, size: 14),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  lang.aboveLimit,
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.orange,
-                                      fontWeight: FontWeight.w500),
+                              Image.network(
+                                item.imageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                    color: AppColors.primaryDark),
+                              ),
+                              // Dark gradient overlay
+                              Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.centerRight,
+                                    end: Alignment.centerLeft,
+                                    colors: [
+                                      Colors.transparent,
+                                      Colors.black.withOpacity(0.75),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              // Text overlay
+                              Positioned(
+                                left: 18,
+                                bottom: 18,
+                                right: 80,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(lang.buyNow,
+                                        style: TextStyle(
+                                            color: AppColors.primaryGreen,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 1.0)),
+                                    const SizedBox(height: 4),
+                                    Text(item.name,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w800)),
+                                    const SizedBox(height: 2),
+                                    Text(item.price,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700)),
+                                    const SizedBox(height: 2),
+                                    Text(item.monthly,
+                                        style: TextStyle(
+                                            color: Colors.white.withOpacity(0.7),
+                                            fontSize: 11)),
+                                    const SizedBox(height: 10),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                          color: AppColors.primaryGreen,
+                                          borderRadius: BorderRadius.circular(7)),
+                                      child: Text(lang.explore,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.5)),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        AppProgressBar(value: 1.0,
-                            color: Colors.orange),
-                      ] else ...[
-                        // Normal usage — show used / total + % bar
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                '${fmt(usedCredit)} / ${fmt(creditLimit)} FCFA',
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary),
+                          );
+                        },
+                      ),
+                      // ── Dot indicators ──
+                      Positioned(
+                        bottom: 10,
+                        right: 14,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(_slideshowItems.length, (i) {
+                            final active = i == _slideshowIndex;
+                            return AnimatedContainer(
+                              duration: const Duration(milliseconds: 300),
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              width: active ? 18 : 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? AppColors.primaryGreen
+                                    : Colors.white38,
+                                borderRadius: BorderRadius.circular(3),
                               ),
-                            ),
-                            Text(
-                              '$usedPercent${lang.usedPercent}',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: usedPercent >= 80
-                                      ? Colors.orange
-                                      : AppColors.textSecondary),
-                            ),
-                          ],
+                            );
+                          }),
                         ),
-                        const SizedBox(height: 8),
-                        AppProgressBar(value: usedFraction),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${fmt(availableCredit)} ${lang.fcfaRemaining}',
-                          style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary),
-                        ),
-                      ],
-
-                      const SizedBox(height: 12),
-                      // ── Footer row ──────────────────────────────────
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              isOverLimit
-                                  ? lang.repayCredit
-                                  : lang.tapShopBnpl,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary),
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right_rounded,
-                              color: AppColors.textMuted, size: 18),
-                        ],
                       ),
                     ],
                   ),
                 ),
-              );
-            }),
+              ),
+            ),
 
             const SizedBox(height: 20),
 
@@ -550,6 +608,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           imageUrl: payments[i]['imageUrl'] as String?,
                           order: payments[i]['order'] as ConfirmedOrder?,
                           isPaid: payments[i]['isPaid'] as bool? ?? false,
+                          isFullyPaid: payments[i]['isFullyPaid'] as bool? ?? false,
                         ),
                         if (i < payments.length - 1)
                           const Divider(height: 1),
@@ -583,37 +642,49 @@ class _HomeScreenState extends State<HomeScreen> {
                   _productCard(
                     context,
                     'Hi-Fi Audio Pro',
+                    '249,000 FCFA',
                     '15,000 ${lang.perMonth}',
                     color: const Color(0xFF1A2A2A),
                     imageUrl:
                         'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=300&q=80',
+                    icon: Icons.headphones_rounded,
+                    category: 'Electronics',
                   ),
                   const SizedBox(width: 12),
                   _productCard(
                     context,
                     'Classic Timepiece',
+                    '85,000 FCFA',
                     '8,500 ${lang.perMonth}',
                     color: const Color(0xFF2A1A0A),
                     imageUrl:
                         'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=300&q=80',
+                    icon: Icons.watch_rounded,
+                    category: 'Accessories',
                   ),
                   const SizedBox(width: 12),
                   _productCard(
                     context,
-                    'Samsung QLED 55"',
+                    'Samsung QLED 55\"',
+                    '450,000 FCFA',
                     '75,000 ${lang.perMonth}',
                     color: const Color(0xFF0A1A2A),
                     imageUrl:
                         'https://images.unsplash.com/photo-1593305841991-05c297ba4575?w=300&q=80',
+                    icon: Icons.tv_rounded,
+                    category: 'Electronics',
                   ),
                   const SizedBox(width: 12),
                   _productCard(
                     context,
                     'iPhone 15 Pro',
+                    '550,000 FCFA',
                     '55,000 ${lang.perMonth}',
                     color: const Color(0xFF1A1A2A),
                     imageUrl:
                         'https://images.unsplash.com/photo-1592750475338-74b7b21085ab?w=300&q=80',
+                    icon: Icons.phone_iphone_rounded,
+                    category: 'Electronics',
                   ),
                 ],
               ),
@@ -636,6 +707,7 @@ class _HomeScreenState extends State<HomeScreen> {
     String? imageUrl,
     ConfirmedOrder? order,
     bool isPaid = false,
+    bool isFullyPaid = false,
   }) {
     Widget thumbnail;
     if (imageUrl != null && imageUrl.isNotEmpty) {
@@ -706,7 +778,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          if (isPaid)
+          if (isFullyPaid)
             Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -723,7 +795,21 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             )
           else
-            const SizedBox.shrink(),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF3E0),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Text(
+                'ONGOING',
+                style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFF57C00)),
+              ),
+            ),
           if (order != null) ...[
             const SizedBox(width: 4),
             const Icon(Icons.chevron_right_rounded,
@@ -747,11 +833,34 @@ class _HomeScreenState extends State<HomeScreen> {
     return row;
   }
 
-  Widget _productCard(BuildContext context, String name, String price,
-      {required Color color, required String imageUrl}) {
+  Widget _productCard(
+    BuildContext context,
+    String name,
+    String price,
+    String monthlyPrice, {
+    required Color color,
+    required String imageUrl,
+    required IconData icon,
+    required String category,
+  }) {
+    final product = Product(
+      name: name,
+      price: price,
+      monthlyPrice: monthlyPrice,
+      icon: icon,
+      category: category,
+      cashback: 0,
+      color: color,
+      imageUrl: imageUrl,
+      imageGradient: [color, color],
+    );
     return GestureDetector(
-      onTap: () => Navigator.pushReplacement(context,
-          MaterialPageRoute(builder: (_) => const MainShell(initialIndex: 1))),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => BnplSimulatorScreen(product: product),
+        ),
+      ),
       child: Container(
         width: 160,
         decoration: BoxDecoration(
@@ -798,7 +907,6 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const BnplTag(),
                   const Spacer(),
                   Text(name,
                       overflow: TextOverflow.ellipsis,
@@ -807,7 +915,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           fontSize: 13,
                           fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
-                  Text(price,
+                  Text(monthlyPrice,
                       style: const TextStyle(
                           color: AppColors.primaryGreen,
                           fontSize: 12,
@@ -820,4 +928,17 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+class _SlideshowItem {
+  final String imageUrl;
+  final String name;
+  final String price;
+  final String monthly;
+  const _SlideshowItem({
+    required this.imageUrl,
+    required this.name,
+    required this.price,
+    required this.monthly,
+  });
 }

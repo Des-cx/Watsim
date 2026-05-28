@@ -10,6 +10,35 @@ import 'deposit_screen.dart';
 import 'catalogue_screen.dart';
 import '../services/language_service.dart';
 
+// ─── Companion changes required in other files ────────────────────────────────
+//
+// 1. lib/order_state.dart  →  ConfirmedOrder needs:
+//      void exchangeProduct(Product newProduct, int newPrice) {
+//        // Replace product & reset basePrice; keep accumulatedFunds intact
+//        _product = newProduct;
+//        _basePrice = newPrice;
+//        notifyListeners();           // or equivalent state-notify pattern
+//      }
+//
+// 2. lib/wallet_state.dart  →  WalletState needs:
+//      // Tracks the user's remaining BNPL contribution allowance.
+//      // Starts at your app's configured maximum (e.g. 500,000 FCFA).
+//      int _maxContribution = 500000;
+//      int get maxContribution => _maxContribution;
+//      void deductMaxContribution(int amount) {
+//        _maxContribution = (_maxContribution - amount).clamp(0, _maxContribution);
+//        notifyListeners();
+//      }
+//
+// 3. lib/screens/catalogue_screen.dart  →  CatalogueScreen needs optional params:
+//      final bool exchangeMode;
+//      final ConfirmedOrder? exchangeSourceOrder;
+//      final void Function(Product)? onProductSelectedForExchange;
+//    In exchange mode, each product card's primary button becomes "Select for Exchange"
+//    which calls onProductSelectedForExchange!(product) instead of the normal order flow.
+//
+// ─────────────────────────────────────────────────────────────────────────────
+
 // ─── Same-price exchange candidates ─────────────────────────────────────────
 // Mirror of catalogue_screen products used only for exchange matching.
 List<Product> _allCatalogueProducts() => [
@@ -149,6 +178,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             if (nowComplete && !order.isFullyPaid) {
               // Mark all installments as paid
               order.markFullyPaid();
+              // Subtract this product price from the user's maximum contribution
+              // allowance since it has been fully paid for.
+              WalletState.instance.deductMaxContribution(order.basePrice);
               // If the user paid more than the product price, refund the excess
               overpay = accumulated - order.basePrice;
               if (overpay > 0) {
@@ -182,18 +214,58 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 
   void _handleExchange() {
-    final candidates = _allCatalogueProducts()
-        .where((p) =>
-            p.name != order.product.name &&
-            _parseProductPrice(p.price) == order.basePrice)
-        .toList();
+    // Navigate to the full catalogue so the user can browse all products.
+    // No BNPL simulation — the existing payment frequency is preserved.
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CatalogueScreen(
+          exchangeMode: true,
+          exchangeSourceOrder: order,
+          onProductSelectedForExchange: (Product newProduct) {
+            Navigator.pop(context); // close catalogue
+            final newPrice = _parseProductPrice(newProduct.price);
+            final accumulated = order.accumulatedFunds;
+
+            // Determine what happens to the accumulated funds vs the new price
+            final int remaining = (newPrice - accumulated).clamp(0, newPrice);
+            final int overpayPreview = accumulated > newPrice ? accumulated - newPrice : 0;
+            final bool willComplete = accumulated >= newPrice;
+
+            _showExchangeConfirmSheet(
+              newProduct,
+              newPrice: newPrice,
+              accumulated: accumulated,
+              remaining: remaining,
+              overpayPreview: overpayPreview,
+              willComplete: willComplete,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _showExchangeConfirmSheet(
+    Product newProduct, {
+    required int newPrice,
+    required int accumulated,
+    required int remaining,
+    required int overpayPreview,
+    required bool willComplete,
+  }) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _ExchangeSheet(
+      builder: (_) => _ExchangeConfirmSheet(
         currentOrder: order,
-        candidates: candidates,
+        newProduct: newProduct,
+        newPrice: newPrice,
+        accumulated: accumulated,
+        remaining: remaining,
+        overpayPreview: overpayPreview,
+        willComplete: willComplete,
         onExchanged: () => setState(() {}),
       ),
     );
@@ -204,7 +276,48 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _DeliverySheet(order: order),
+      builder: (_) => _DeliverySheet(
+        order: order,
+        onDeliveryConfirmed: () {
+          // Mark delivery as requested — order stays visible in history
+          order.markDeliveryRequested();
+          // Fire notification
+          NotificationState.instance.onDeliveryRequested(order.product.name);
+          // Show snackbar on detail screen
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 5),
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              content: Row(
+                children: const [
+                  Icon(Icons.local_shipping_rounded, color: Colors.white, size: 22),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Delivery details received!',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white, fontSize: 14),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Your details have been received. You will receive your product shortly.',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -237,14 +350,28 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
+  /// The date on which the contribution plan ends (last installment due date).
+  DateTime get _planEndDate => order.installmentDueDate(order.totalInstallments - 1);
+
+  /// Countdown text: days remaining until the plan end date.
+  String _countdownText() {
+    final now = DateTime.now();
+    final end = _planEndDate;
+    final diff = end.difference(DateTime(now.year, now.month, now.day)).inDays;
+    if (diff <= 0) return 'Ended';
+    if (diff == 1) return '1 day left';
+    return '$diff days left';
+  }
+
   @override
   Widget build(BuildContext context) {
     final lang = LanguageProvider.of(context);
     final p = order.product;
     final isFullyPaid = order.isFullyPaid;
 
-    final nextDue = order.nextDue;
-    final nextDueStr = '${nextDue.day} ${_monthName(nextDue.month)} ${nextDue.year}';
+    final endDate = _planEndDate;
+    final endDateStr = '${endDate.day} ${_monthName(endDate.month)} ${endDate.year}';
+    final countdown = _countdownText();
 
     return Scaffold(
       backgroundColor: AppColors.offWhite,
@@ -311,26 +438,35 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       children: [
                         _row('Order number', order.orderNumber),
                         const Divider(height: 20),
-                        _row('Status', isFullyPaid ? 'Completed' : 'Active',
+                        _row('Status', isFullyPaid ? 'Completed' : 'Ongoing',
                             valueColor: isFullyPaid ? AppColors.textMuted : AppColors.primaryGreen),
                         const Divider(height: 20),
-                        _row('Plan', order.planDurationLabel),
+                        // Countdown to plan termination (replaces Plan)
+                        if (!isFullyPaid) ...[
+                          _rowWithBadge(
+                            'Time remaining',
+                            countdown,
+                            badgeColor: AppColors.primaryGreen.withOpacity(0.12),
+                            badgeTextColor: AppColors.primaryGreen,
+                          ),
+                        ] else ...[
+                          _row('Time remaining', 'Completed ✓',
+                              valueColor: AppColors.primaryGreen),
+                        ],
                         const Divider(height: 20),
+                        // End date of the contribution (replaces Next due)
                         _row(
-                          isFullyPaid ? 'Completed' : 'Next due',
-                          isFullyPaid ? 'All paid \u2713' : nextDueStr,
+                          isFullyPaid ? 'Completed on' : 'Contribution ends',
+                          isFullyPaid ? 'All paid \u2713' : endDateStr,
                           valueColor: isFullyPaid ? AppColors.primaryGreen : null,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
 
-                  // Contribution schedule
-                  Text(lang.instalmentSchedule,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textMuted, letterSpacing: 1)),
-                  const SizedBox(height: 12),
-                  _ContributionTracker(order: order),
+                  // ── Payment progress bars ────────────────────────────────
+                  _PaymentProgressCard(order: order),
                   const SizedBox(height: 24),
 
                   // Payment area
@@ -339,10 +475,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   else
                     _PayNowSection(order: order, onPay: _handlePayNow),
 
-                  // ── Exchange, Withdraw & Deliver (fully paid) ──────────────
-                  if (isFullyPaid) ...[
+                  // ── Transfer & Withdraw (ongoing) ──────────────────────────
+                  if (!isFullyPaid) ...[
                     const SizedBox(height: 20),
-                    Text(lang.productActions,
+                    Text(lang.manageContribution,
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textMuted, letterSpacing: 1)),
                     const SizedBox(height: 12),
                     Row(
@@ -350,34 +486,70 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         Expanded(
                           child: _ActionButton(
                             icon: Icons.swap_horiz_rounded,
-                            label: 'Exchange',
-                            subtitle: 'Swap for same price',
-                            color: const Color(0xFF607D8B),
-                            onTap: _handleExchange,
+                            label: lang.transferLabel,
+                            subtitle: lang.transferSubLabel,
+                            color: const Color(0xFF1565C0),
+                            onTap: _handleTransfer,
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: _ActionButton(
                             icon: Icons.account_balance_wallet_outlined,
-                            label: 'Withdraw',
-                            subtitle: '30% charge applies',
+                            label: lang.withdrawLabel,
+                            subtitle: lang.withdrawSubLabel,
                             color: const Color(0xFFF57C00),
                             onTap: _handleWithdraw,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _ActionButton(
-                            icon: Icons.local_shipping_rounded,
-                            label: 'Deliver',
-                            subtitle: 'Request delivery',
-                            color: AppColors.primaryGreen,
-                            onTap: _handleDeliver,
-                          ),
-                        ),
                       ],
                     ),
+                  ],
+
+                  // ── Exchange, Withdraw & Deliver (fully paid) ──────────────
+                  if (isFullyPaid) ...[
+                    const SizedBox(height: 20),
+                    Text(lang.productActions,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textMuted, letterSpacing: 1)),
+                    const SizedBox(height: 12),
+                    if (order.deliveryCompleted)
+                      _DeliveryCompletedBanner(productName: order.product.name)
+                    else if (order.deliveryRequested)
+                      _DeliveryRequestedBanner()
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _ActionButton(
+                              icon: Icons.swap_horiz_rounded,
+                              label: 'Exchange',
+                              subtitle: 'Swap for same price',
+                              color: const Color(0xFF607D8B),
+                              onTap: _handleExchange,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _ActionButton(
+                              icon: Icons.account_balance_wallet_outlined,
+                              label: 'Withdraw',
+                              subtitle: '30% charge applies',
+                              color: const Color(0xFFF57C00),
+                              onTap: _handleWithdraw,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _ActionButton(
+                              icon: Icons.local_shipping_rounded,
+                              label: 'Deliver',
+                              subtitle: 'Request delivery',
+                              color: AppColors.primaryGreen,
+                              onTap: _handleDeliver,
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
 
                   const SizedBox(height: 32),
@@ -396,6 +568,185 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       children: [
         Text(label, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
         Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: valueColor ?? AppColors.textPrimary)),
+      ],
+    );
+  }
+
+  Widget _rowWithBadge(String label, String value,
+      {required Color badgeColor, required Color badgeTextColor}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: badgeColor,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            value,
+            style: TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w700, color: badgeTextColor),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Payment progress bars card ─────────────────────────────────────────────
+class _PaymentProgressCard extends StatelessWidget {
+  final ConfirmedOrder order;
+  const _PaymentProgressCard({required this.order});
+
+  static String _fmt(int v) {
+    final t = v ~/ 1000;
+    final r = (v % 1000).toString().padLeft(3, '0');
+    return '$t,$r FCFA';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paid = order.accumulatedFunds.clamp(0, order.basePrice);
+    final total = order.basePrice;
+    final remaining = (total - paid).clamp(0, total);
+    final paidPct = total > 0 ? (paid / total).clamp(0.0, 1.0) : 0.0;
+    final remainPct = 1.0 - paidPct;
+    final paidPctInt = (paidPct * 100).round();
+    final remainPctInt = 100 - paidPctInt;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'PAYMENT PROGRESS',
+            style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textMuted,
+                letterSpacing: 1),
+          ),
+          const SizedBox(height: 16),
+
+          // ── Paid bar ───────────────────────────────────────────────────
+          _BarRow(
+            label: 'Paid',
+            amount: _fmt(paid),
+            percent: paidPctInt,
+            fillRatio: paidPct,
+            barColor: AppColors.primaryGreen,
+            percentColor: AppColors.primaryGreen,
+          ),
+          const SizedBox(height: 14),
+
+          // ── Remaining bar ──────────────────────────────────────────────
+          _BarRow(
+            label: 'Remaining',
+            amount: _fmt(remaining),
+            percent: remainPctInt,
+            fillRatio: remainPct,
+            barColor: const Color(0xFFF57C00),
+            percentColor: const Color(0xFFF57C00),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BarRow extends StatelessWidget {
+  final String label;
+  final String amount;
+  final int percent;
+  final double fillRatio;
+  final Color barColor;
+  final Color percentColor;
+
+  const _BarRow({
+    required this.label,
+    required this.amount,
+    required this.percent,
+    required this.fillRatio,
+    required this.barColor,
+    required this.percentColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label,
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary)),
+            Row(
+              children: [
+                Text(amount,
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary)),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: barColor.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '$percent%',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: percentColor),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Stack(
+            children: [
+              Container(
+                height: 10,
+                color: barColor.withOpacity(0.1),
+              ),
+              FractionallySizedBox(
+                widthFactor: fillRatio,
+                child: Container(
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: barColor,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -435,6 +786,334 @@ class _ActionButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+// ── Exchange confirm sheet (catalogue-based, handles all price scenarios) ────
+class _ExchangeConfirmSheet extends StatefulWidget {
+  final ConfirmedOrder currentOrder;
+  final Product newProduct;
+  final int newPrice;
+  final int accumulated;   // funds already in the order
+  final int remaining;     // still needed after applying accumulated (0 if willComplete)
+  final int overpayPreview; // excess above newPrice (0 if accumulated ≤ newPrice)
+  final bool willComplete; // accumulated >= newPrice
+  final VoidCallback onExchanged;
+
+  const _ExchangeConfirmSheet({
+    required this.currentOrder,
+    required this.newProduct,
+    required this.newPrice,
+    required this.accumulated,
+    required this.remaining,
+    required this.overpayPreview,
+    required this.willComplete,
+    required this.onExchanged,
+  });
+
+  @override
+  State<_ExchangeConfirmSheet> createState() => _ExchangeConfirmSheetState();
+}
+
+class _ExchangeConfirmSheetState extends State<_ExchangeConfirmSheet> {
+  bool _showPin = false;
+  bool _done = false;
+  final _pinCtrl = TextEditingController();
+  String? _pinError;
+  static const _validPin = "1234";
+
+  @override
+  void dispose() { _pinCtrl.dispose(); super.dispose(); }
+
+  String _fmt(int v) {
+    final t = v ~/ 1000;
+    final r = (v % 1000).toString().padLeft(3, "0");
+    return "$t,$r FCFA";
+  }
+
+  void _confirm() {
+    if (_pinCtrl.text != _validPin) {
+      setState(() => _pinError = "Incorrect PIN. Please try again.");
+      return;
+    }
+
+    final order      = widget.currentOrder;
+    final newProduct = widget.newProduct;
+    final oldPrice   = order.basePrice;
+
+    // ── 1. Adjust the maximum contribution allowance ──────────────────────
+    // Remove the old product's price from the cap (exchange frees up that slot)
+    // then add back the new product's price.
+    WalletState.instance.restoreMaxContribution(oldPrice);
+    WalletState.instance.deductMaxContribution(widget.newPrice);
+
+    // ── 2. Swap the product & transfer accumulated funds ──────────────────
+    // exchangeProduct resets installment slots and applies the carried funds.
+    final result = order.exchangeProduct(newProduct, widget.newPrice);
+
+    // ── 3. Handle completion outcomes ─────────────────────────────────────
+    if (result.completed) {
+      // Product is immediately paid off — reset cap for this product
+      WalletState.instance.restoreMaxContribution(widget.newPrice);
+
+      // Refund any overpay to wallet
+      if (result.overpay > 0) {
+        WalletState.instance.refundOverpay(newProduct.name, result.overpay);
+        NotificationState.instance.addGenericNotification(
+          "Exchange Complete — Refund",
+          "${_fmt(result.overpay)} refunded to your wallet after exchanging ${order.product.name} for ${newProduct.name}.",
+        );
+      } else {
+        NotificationState.instance.addGenericNotification(
+          "Exchange Complete",
+          "Your accumulated funds exactly covered ${newProduct.name}. Order marked complete.",
+        );
+      }
+    } else {
+      // Partially covered — user continues contributing
+      NotificationState.instance.addGenericNotification(
+        "Product Exchanged",
+        "Switched to ${newProduct.name}. ${_fmt(widget.accumulated)} transferred. ${_fmt(widget.remaining)} still needed.",
+      );
+    }
+
+    widget.onExchanged();
+    setState(() => _done = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final order      = widget.currentOrder;
+    final newProduct = widget.newProduct;
+    final isShortfall = !widget.willComplete && widget.remaining > 0;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(24, 20, 24, bottom + 32),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(child: Container(width: 40, height: 4,
+                decoration: BoxDecoration(color: Colors.grey.withOpacity(0.3), borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 20),
+
+            // ── Done state ───────────────────────────────────────────────
+            if (_done) ...[
+              Center(child: Column(children: [
+                Container(width: 72, height: 72,
+                    decoration: BoxDecoration(color: AppColors.primaryGreen.withOpacity(0.12), shape: BoxShape.circle),
+                    child: Icon(
+                      widget.willComplete ? Icons.verified_rounded : Icons.swap_horiz_rounded,
+                      size: 36, color: AppColors.primaryGreen,
+                    )),
+                const SizedBox(height: 16),
+                Text(
+                  widget.willComplete ? 'Exchange Complete! 🎉' : lang.exchangeConfirmed,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  widget.willComplete
+                      ? widget.overpayPreview > 0
+                          ? "Exchanged for ${newProduct.name} and fully paid off.\n${_fmt(widget.overpayPreview)} refunded to your wallet."
+                          : "Your accumulated funds exactly covered ${newProduct.name}. Order is complete!"
+                      : "Exchanged for ${newProduct.name}.\n${_fmt(widget.accumulated)} transferred. "
+                        "Keep contributing ${_fmt(widget.remaining)} more with your ${order.paymentFrequency.toLowerCase()} payments.",
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.5),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton(onPressed: () => Navigator.pop(context), child: Text(lang.done)),
+              ])),
+
+            // ── PIN entry ────────────────────────────────────────────────
+            ] else if (_showPin) ...[
+              Text(lang.confirmWithPIN,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+              const SizedBox(height: 6),
+              Text("Enter your 4-digit PIN to confirm the exchange.",
+                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+              const SizedBox(height: 20),
+
+              // Product swap summary
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.offWhite, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.divider)),
+                child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(lang.current, style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    Text(order.product.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                  ])),
+                  const Icon(Icons.arrow_forward_rounded, color: AppColors.primaryGreen, size: 20),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Text(lang.newLabel, style: const TextStyle(fontSize: 11, color: AppColors.primaryGreen, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    Text(newProduct.name, textAlign: TextAlign.end, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                  ])),
+                ]),
+              ),
+              const SizedBox(height: 12),
+
+              // Outcome banner
+              if (widget.willComplete && widget.overpayPreview > 0)
+                _infoBanner(Icons.account_balance_wallet_outlined, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "${_fmt(widget.overpayPreview)} will be refunded to your wallet after completing the order.")
+              else if (widget.willComplete)
+                _infoBanner(Icons.check_circle_outline_rounded, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "Your accumulated funds exactly cover ${newProduct.name} — order will be marked complete.")
+              else
+                _infoBanner(Icons.info_outline_rounded, const Color(0xFFF57C00), const Color(0xFFFFF3E0),
+                  "You still need ${_fmt(widget.remaining)} more. Your ${order.paymentFrequency.toLowerCase()} contributions will continue on the new product."),
+
+              const SizedBox(height: 20),
+              TextField(
+                controller: _pinCtrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(labelText: "4-digit PIN", prefixIcon: const Icon(Icons.lock_outline_rounded), counterText: "", errorText: _pinError),
+                onChanged: (_) { if (_pinError != null) setState(() => _pinError = null); },
+              ),
+              const SizedBox(height: 6),
+              Text(lang.demoPIN, style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontStyle: FontStyle.italic)),
+              const SizedBox(height: 20),
+              Row(children: [
+                Expanded(child: OutlinedButton(
+                  onPressed: () => setState(() { _showPin = false; _pinCtrl.clear(); _pinError = null; }),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), side: const BorderSide(color: AppColors.divider), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  child: Text(lang.back, style: const TextStyle(color: AppColors.textSecondary)),
+                )),
+                const SizedBox(width: 12),
+                Expanded(child: ElevatedButton(onPressed: _confirm, style: ElevatedButton.styleFrom(minimumSize: const Size(0, 50)), child: Text(lang.confirm))),
+              ]),
+
+            // ── Review state ─────────────────────────────────────────────
+            ] else ...[
+              Text(lang.exchangeProduct,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+              const SizedBox(height: 6),
+              Text(
+                "Your accumulated funds (${_fmt(widget.accumulated)}) and ${order.paymentFrequency.toLowerCase()} payment frequency will transfer to the new product.",
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+              ),
+              const SizedBox(height: 20),
+
+              // Product comparison card
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.offWhite, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.divider)),
+                child: Column(children: [
+                  Row(children: [
+                    Container(width: 48, height: 48,
+                        decoration: BoxDecoration(color: order.product.color, borderRadius: BorderRadius.circular(10)),
+                        child: Icon(order.product.icon, color: Colors.white, size: 24)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text("Current", style: TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+                      Text(order.product.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                      Text(order.product.price, style: const TextStyle(fontSize: 12, color: AppColors.primaryGreen)),
+                    ])),
+                  ]),
+                  const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Row(children: [
+                    Expanded(child: Divider()),
+                    Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.swap_vert_rounded, color: AppColors.primaryGreen, size: 20)),
+                    Expanded(child: Divider()),
+                  ])),
+                  Row(children: [
+                    Container(width: 48, height: 48,
+                        decoration: BoxDecoration(color: newProduct.color, borderRadius: BorderRadius.circular(10)),
+                        child: Icon(newProduct.icon, color: Colors.white, size: 24)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(lang.newLabel, style: const TextStyle(fontSize: 11, color: AppColors.primaryGreen, fontWeight: FontWeight.w600)),
+                      Text(newProduct.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                      Text(newProduct.price, style: const TextStyle(fontSize: 12, color: AppColors.primaryGreen)),
+                    ])),
+                  ]),
+                ]),
+              ),
+              const SizedBox(height: 12),
+
+              // Funds transfer summary
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGreen.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.primaryGreen.withOpacity(0.25)),
+                ),
+                child: Column(children: [
+                  _summaryRow(Icons.savings_outlined, "Accumulated funds transferred", _fmt(widget.accumulated), AppColors.primaryGreen),
+                  if (widget.willComplete && widget.overpayPreview > 0) ...[
+                    const SizedBox(height: 8),
+                    _summaryRow(Icons.account_balance_wallet_outlined, "Excess refunded to wallet", _fmt(widget.overpayPreview), AppColors.primaryGreen),
+                  ],
+                  if (!widget.willComplete) ...[
+                    const SizedBox(height: 8),
+                    _summaryRow(Icons.payments_outlined, "Remaining to contribute", _fmt(widget.remaining), const Color(0xFFF57C00)),
+                  ],
+                  const SizedBox(height: 8),
+                  _summaryRow(Icons.repeat_rounded, "Payment frequency kept", order.paymentFrequency, AppColors.textSecondary),
+                ]),
+              ),
+              const SizedBox(height: 12),
+
+              // Outcome callout
+              if (widget.willComplete && widget.overpayPreview > 0)
+                _infoBanner(Icons.verified_rounded, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "Order will be marked complete immediately. ${_fmt(widget.overpayPreview)} refunded to your wallet.")
+              else if (widget.willComplete)
+                _infoBanner(Icons.verified_rounded, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "Your funds exactly cover ${newProduct.name} — order will be marked complete.")
+              else
+                _infoBanner(Icons.info_outline_rounded, const Color(0xFFF57C00), const Color(0xFFFFF3E0),
+                  "${_fmt(widget.remaining)} left to pay. Continue your ${order.paymentFrequency.toLowerCase()} contributions — no new plan needed."),
+
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: () => setState(() => _showPin = true),
+                style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
+                child: Text(lang.continueToPIN),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoBanner(IconData icon, Color iconColor, Color bgColor, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: iconColor.withOpacity(0.3)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 16, color: iconColor),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: iconColor))),
+      ]),
+    );
+  }
+
+  Widget _summaryRow(IconData icon, String label, String value, Color valueColor) {
+    return Row(children: [
+      Icon(icon, size: 15, color: AppColors.primaryGreen),
+      const SizedBox(width: 8),
+      Expanded(child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))),
+      Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: valueColor)),
+    ]);
   }
 }
 
@@ -495,7 +1174,7 @@ class _ExchangeSheetState extends State<_ExchangeSheet> {
                 const SizedBox(height: 16),
                 Text(lang.exchangeConfirmed, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
                 const SizedBox(height: 8),
-                Text('Your product has been exchanged for ${_selected!.name}.', textAlign: TextAlign.center,
+                Text(lang.exchangedFor(_selected!.name), textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.5)),
                 const SizedBox(height: 24),
                 ElevatedButton(onPressed: () => Navigator.pop(context), child: Text(lang.done)),
@@ -503,7 +1182,7 @@ class _ExchangeSheetState extends State<_ExchangeSheet> {
             ] else if (_showPin) ...[
               Text(lang.confirmWithPIN, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
               const SizedBox(height: 6),
-              Text('Enter your 4-digit PIN to confirm the exchange of ${widget.currentOrder.product.name} for ${_selected!.name}.',
+              Text(lang.exchangePINDesc(widget.currentOrder.product.name, _selected!.name),
                   style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
               const SizedBox(height: 20),
               Container(
@@ -554,7 +1233,7 @@ class _ExchangeSheetState extends State<_ExchangeSheet> {
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(color: AppColors.offWhite, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.divider)),
-                  child: const Center(child: Text('No other products available at the same price.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: AppColors.textMuted))),
+                  child: Center(child: Text(lang.noOtherProductsSamePrice, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: AppColors.textMuted))),
                 )
               else ...[
                 ...widget.candidates.map((p) => GestureDetector(
@@ -602,7 +1281,8 @@ class _ExchangeSheetState extends State<_ExchangeSheet> {
 // ── Delivery sheet ─────────────────────────────────────────────────────────
 class _DeliverySheet extends StatefulWidget {
   final ConfirmedOrder order;
-  const _DeliverySheet({required this.order});
+  final VoidCallback? onDeliveryConfirmed;
+  const _DeliverySheet({required this.order, this.onDeliveryConfirmed});
 
   @override
   State<_DeliverySheet> createState() => _DeliverySheetState();
@@ -610,13 +1290,17 @@ class _DeliverySheet extends StatefulWidget {
 
 class _DeliverySheetState extends State<_DeliverySheet> {
   final _nameCtrl = TextEditingController();
-  final _idCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _neighbourhoodCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
+  final _professionCtrl = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
-  int _quantity = 1;
+  // ID card photos (optional) — stored as mock file paths for demo
+  String? _idFrontPhoto;
+  String? _idBackPhoto;
+
   TimeOfDay? _deliveryTime;
 
   // 'form' | 'pin' | 'receipt'
@@ -627,24 +1311,26 @@ class _DeliverySheetState extends State<_DeliverySheet> {
 
   @override
   void dispose() {
-    _nameCtrl.dispose(); _idCtrl.dispose();
-    _neighbourhoodCtrl.dispose(); _cityCtrl.dispose(); _pinCtrl.dispose();
+    _nameCtrl.dispose(); _phoneCtrl.dispose();
+    _neighbourhoodCtrl.dispose(); _cityCtrl.dispose();
+    _pinCtrl.dispose(); _professionCtrl.dispose();
     super.dispose();
   }
 
   bool get _allFilled =>
       _nameCtrl.text.trim().isNotEmpty &&
-      _idCtrl.text.trim().isNotEmpty &&
+      _phoneCtrl.text.trim().isNotEmpty &&
       _neighbourhoodCtrl.text.trim().isNotEmpty &&
       _cityCtrl.text.trim().isNotEmpty &&
-      _deliveryTime != null &&
-      _quantity > 0;
+      _professionCtrl.text.trim().isNotEmpty &&
+      _deliveryTime != null;
 
   void _submitForm() {
+    final lang = LanguageProvider.of(context);
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (_deliveryTime == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a delivery time'), backgroundColor: AppColors.warning),
+        SnackBar(content: Text(lang.pleaseSelectDeliveryTime), backgroundColor: AppColors.warning),
       );
       return;
     }
@@ -653,7 +1339,46 @@ class _DeliverySheetState extends State<_DeliverySheet> {
 
   void _confirmPin() {
     if (_pinCtrl.text == _validPin) {
+      // Do NOT remove the order — delivery requested keeps it in history
+      widget.onDeliveryConfirmed?.call();
       setState(() => _step = 'receipt');
+      // Notify user that delivery details have been received
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              content: Row(
+                children: const [
+                  Icon(Icons.check_circle_rounded, color: Colors.white, size: 22),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Delivery request received!',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white, fontSize: 14),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Your details have been received. You will receive your product shortly.',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+      });
     } else {
       setState(() => _pinError = 'Incorrect PIN. Please try again.');
     }
@@ -671,18 +1396,20 @@ class _DeliverySheetState extends State<_DeliverySheet> {
             ? _ReceiptView(
                 order: widget.order,
                 name: _nameCtrl.text.trim(),
-                idCard: _idCtrl.text.trim(),
+                phone: _phoneCtrl.text.trim(),
+                profession: _professionCtrl.text.trim(),
+                idFrontPhoto: _idFrontPhoto,
+                idBackPhoto: _idBackPhoto,
                 neighbourhood: _neighbourhoodCtrl.text.trim(),
                 city: _cityCtrl.text.trim(),
                 deliveryTime: _deliveryTime,
-                quantity: _quantity,
               )
             : _step == 'pin'
                 ? _DeliveryPinStep(
                     pinCtrl: _pinCtrl,
                     pinError: _pinError,
                     name: _nameCtrl.text.trim(),
-                    quantity: _quantity,
+                    phone: _phoneCtrl.text.trim(),
                     productName: widget.order.product.name,
                     onConfirm: _confirmPin,
                     onBack: () => setState(() { _step = 'form'; _pinError = null; _pinCtrl.clear(); }),
@@ -691,14 +1418,17 @@ class _DeliverySheetState extends State<_DeliverySheet> {
                 : _DeliveryForm(
                     formKey: _formKey,
                     nameCtrl: _nameCtrl,
-                    idCtrl: _idCtrl,
+                    phoneCtrl: _phoneCtrl,
+                    professionCtrl: _professionCtrl,
+                    idFrontPhoto: _idFrontPhoto,
+                    idBackPhoto: _idBackPhoto,
+                    onIdFrontCapture: () => setState(() => _idFrontPhoto = 'front_captured'),
+                    onIdBackCapture: () => setState(() => _idBackPhoto = 'back_captured'),
                     neighbourhoodCtrl: _neighbourhoodCtrl,
                     cityCtrl: _cityCtrl,
-                    quantity: _quantity,
                     deliveryTime: _deliveryTime,
                     allFilled: _allFilled,
                     onFieldChanged: () => setState(() {}),
-                    onQuantityChanged: (v) => setState(() => _quantity = v),
                     onDeliveryTimePick: () async {
                       final picked = await showTimePicker(
                         context: context,
@@ -726,25 +1456,30 @@ class _DeliverySheetState extends State<_DeliverySheet> {
 // ── Delivery form ──────────────────────────────────────────────────────────
 class _DeliveryForm extends StatelessWidget {
   final GlobalKey<FormState> formKey;
-  final TextEditingController nameCtrl, idCtrl, neighbourhoodCtrl, cityCtrl;
-  final int quantity;
+  final TextEditingController nameCtrl, phoneCtrl, professionCtrl, neighbourhoodCtrl, cityCtrl;
+  final String? idFrontPhoto;
+  final String? idBackPhoto;
+  final VoidCallback onIdFrontCapture;
+  final VoidCallback onIdBackCapture;
   final TimeOfDay? deliveryTime;
   final bool allFilled;
   final VoidCallback onFieldChanged, onSubmit;
-  final ValueChanged<int> onQuantityChanged;
   final VoidCallback onDeliveryTimePick;
 
   const _DeliveryForm({
     required this.formKey,
     required this.nameCtrl,
-    required this.idCtrl,
+    required this.phoneCtrl,
+    required this.professionCtrl,
+    required this.idFrontPhoto,
+    required this.idBackPhoto,
+    required this.onIdFrontCapture,
+    required this.onIdBackCapture,
     required this.neighbourhoodCtrl,
     required this.cityCtrl,
-    required this.quantity,
     required this.deliveryTime,
     required this.allFilled,
     required this.onFieldChanged,
-    required this.onQuantityChanged,
     required this.onDeliveryTimePick,
     required this.onSubmit,
   });
@@ -770,9 +1505,9 @@ class _DeliveryForm extends StatelessWidget {
             Text(lang.deliveryInformation, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
           ]),
           const SizedBox(height: 6),
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(left: 54),
-            child: Text('Confirm your identity and delivery details.', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+            child: Text(lang.confirmIdentityDeliveryDetails, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
           ),
           const SizedBox(height: 22),
 
@@ -788,16 +1523,142 @@ class _DeliveryForm extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // ID Card
-          _fieldLabel('ID CARD NUMBER'),
+          // Phone Number
+          _fieldLabel('PHONE NUMBER'),
           const SizedBox(height: 6),
           TextFormField(
-            controller: idCtrl,
-            textCapitalization: TextCapitalization.characters,
+            controller: phoneCtrl,
+            keyboardType: TextInputType.phone,
             onChanged: (_) => onFieldChanged(),
-            decoration: const InputDecoration(labelText: 'ID card number', hintText: 'e.g. CM-2024-0087432', prefixIcon: Icon(Icons.credit_card_rounded)),
-            validator: (v) => v == null || v.trim().isEmpty ? 'ID number is required' : null,
+            decoration: const InputDecoration(
+              labelText: 'Phone number',
+              hintText: 'e.g. +237 6XX XXX XXX',
+              prefixIcon: Icon(Icons.phone_outlined),
+            ),
+            validator: (v) => v == null || v.trim().isEmpty ? 'Phone number is required' : null,
           ),
+          const SizedBox(height: 14),
+
+          // Profession
+          _fieldLabel('PROFESSION'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: professionCtrl,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => onFieldChanged(),
+            decoration: const InputDecoration(
+              labelText: 'Your profession',
+              hintText: 'e.g. Engineer, Teacher, Trader…',
+              prefixIcon: Icon(Icons.work_outline_rounded),
+            ),
+            validator: (v) => v == null || v.trim().isEmpty ? 'Profession is required' : null,
+          ),
+          const SizedBox(height: 18),
+
+          // ID Card Photos (optional)
+          Row(children: [
+            const Icon(Icons.badge_outlined, size: 16, color: AppColors.primaryGreen),
+            const SizedBox(width: 6),
+            const Text('ID CARD PHOTOS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textMuted, letterSpacing: 1)),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.primaryGreen.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Text('OPTIONAL', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: AppColors.primaryGreen, letterSpacing: 0.5)),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          const Text(
+            'Attach a photo of your national ID card (front and back). This helps us verify your identity faster.',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: onIdFrontCapture,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  height: 100,
+                  decoration: BoxDecoration(
+                    color: idFrontPhoto != null
+                        ? AppColors.primaryGreen.withOpacity(0.08)
+                        : AppColors.offWhite,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: idFrontPhoto != null ? AppColors.primaryGreen : const Color(0xFFD0E8E5),
+                      width: idFrontPhoto != null ? 2 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        idFrontPhoto != null ? Icons.check_circle_rounded : Icons.camera_alt_outlined,
+                        color: idFrontPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                        size: 28,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        idFrontPhoto != null ? 'Front captured ✓' : 'Tap to capture\nFRONT side',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: idFrontPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: onIdBackCapture,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  height: 100,
+                  decoration: BoxDecoration(
+                    color: idBackPhoto != null
+                        ? AppColors.primaryGreen.withOpacity(0.08)
+                        : AppColors.offWhite,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: idBackPhoto != null ? AppColors.primaryGreen : const Color(0xFFD0E8E5),
+                      width: idBackPhoto != null ? 2 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        idBackPhoto != null ? Icons.check_circle_rounded : Icons.camera_alt_outlined,
+                        color: idBackPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                        size: 28,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        idBackPhoto != null ? 'Back captured ✓' : 'Tap to capture\nBACK side',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: idBackPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ]),
           const SizedBox(height: 14),
 
           // Neighbourhood
@@ -819,50 +1680,6 @@ class _DeliveryForm extends StatelessWidget {
             onChanged: (_) => onFieldChanged(),
             decoration: const InputDecoration(labelText: 'City', hintText: 'e.g. Yaoundé, Douala…', prefixIcon: Icon(Icons.location_on_outlined)),
             validator: (v) => v == null || v.trim().isEmpty ? 'City is required' : null,
-          ),
-          const SizedBox(height: 14),
-
-          // Quantity
-          _fieldLabel('QUANTITY'),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.offWhite,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFD0E8E5)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(lang.numberOfItems, style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
-                Row(children: [
-                  GestureDetector(
-                    onTap: () { if (quantity > 1) onQuantityChanged(quantity - 1); },
-                    child: Container(
-                      width: 32, height: 32,
-                      decoration: BoxDecoration(
-                        color: quantity > 1 ? AppColors.primaryGreen.withOpacity(0.1) : Colors.grey.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(Icons.remove_rounded, size: 16, color: quantity > 1 ? AppColors.primaryGreen : AppColors.textMuted),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Text('$quantity', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-                  ),
-                  GestureDetector(
-                    onTap: () { if (quantity < 10) onQuantityChanged(quantity + 1); },
-                    child: Container(
-                      width: 32, height: 32,
-                      decoration: BoxDecoration(color: AppColors.primaryGreen.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-                      child: const Icon(Icons.add_rounded, size: 16, color: AppColors.primaryGreen),
-                    ),
-                  ),
-                ]),
-              ],
-            ),
           ),
           const SizedBox(height: 14),
 
@@ -912,8 +1729,7 @@ class _DeliveryForm extends StatelessWidget {
 class _DeliveryPinStep extends StatelessWidget {
   final TextEditingController pinCtrl;
   final String? pinError;
-  final String name, productName;
-  final int quantity;
+  final String name, phone, productName;
   final VoidCallback onConfirm, onBack;
   final ValueChanged<String> onChanged;
 
@@ -921,7 +1737,7 @@ class _DeliveryPinStep extends StatelessWidget {
     required this.pinCtrl,
     required this.pinError,
     required this.name,
-    required this.quantity,
+    required this.phone,
     required this.productName,
     required this.onConfirm,
     required this.onBack,
@@ -950,9 +1766,9 @@ class _DeliveryPinStep extends StatelessWidget {
           child: Column(children: [
             _summaryRow(Icons.person_outline_rounded, 'Recipient', name),
             const SizedBox(height: 8),
-            _summaryRow(Icons.inventory_2_outlined, 'Product', productName),
+            _summaryRow(Icons.phone_outlined, 'Phone', phone),
             const SizedBox(height: 8),
-            _summaryRow(Icons.confirmation_number_outlined, 'Quantity', quantity.toString()),
+            _summaryRow(Icons.inventory_2_outlined, 'Product', productName),
           ]),
         ),
         const SizedBox(height: 20),
@@ -1010,11 +1826,12 @@ class _DeliveryPinStep extends StatelessWidget {
 // ── Receipt view ───────────────────────────────────────────────────────────
 class _ReceiptView extends StatelessWidget {
   final ConfirmedOrder order;
-  final String name, idCard, neighbourhood, city;
+  final String name, phone, profession, neighbourhood, city;
+  final String? idFrontPhoto;
+  final String? idBackPhoto;
   final TimeOfDay? deliveryTime;
-  final int quantity;
 
-  const _ReceiptView({required this.order, required this.name, required this.idCard, required this.neighbourhood, required this.city, required this.deliveryTime, required this.quantity});
+  const _ReceiptView({required this.order, required this.name, required this.phone, required this.profession, required this.idFrontPhoto, required this.idBackPhoto, required this.neighbourhood, required this.city, required this.deliveryTime});
 
   String _fmt(int v) {
     final k = v ~/ 1000;
@@ -1048,6 +1865,49 @@ class _ReceiptView extends StatelessWidget {
         Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.withOpacity(0.3), borderRadius: BorderRadius.circular(2)))),
         const SizedBox(height: 20),
 
+        // ── Delivery confirmation banner ──────────────────────────────────
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          margin: const EdgeInsets.only(bottom: 20),
+          decoration: BoxDecoration(
+            color: AppColors.primaryGreen.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.primaryGreen.withOpacity(0.3)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGreen.withOpacity(0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.local_shipping_rounded, color: AppColors.primaryGreen, size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your details have been received!',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.primaryGreen),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Thank you! Your delivery request is confirmed. You will receive your product shortly.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
         Row(children: [
           Container(width: 44, height: 44,
               decoration: BoxDecoration(color: AppColors.primaryGreen.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
@@ -1065,11 +1925,13 @@ class _ReceiptView extends StatelessWidget {
           child: Column(children: [
             _section('CUSTOMER DETAILS', [
               _rRow('Full Name', name),
-              _rRow('ID Card', idCard),
+              _rRow('Phone', phone),
+              _rRow('Profession', profession),
+              _rRow('ID Front', idFrontPhoto != null ? '✓ Photo captured' : 'Not provided'),
+              _rRow('ID Back', idBackPhoto != null ? '✓ Photo captured' : 'Not provided'),
               _rRow('Neighbourhood', neighbourhood),
               _rRow('City', city),
               _rRow('Delivery Time', deliveryTime != null ? deliveryTime!.format(context) : '—'),
-              _rRow('Quantity', quantity.toString()),
             ]),
             const Divider(height: 1, color: AppColors.divider),
             _section('ORDER DETAILS', [
@@ -1109,10 +1971,10 @@ class _ReceiptView extends StatelessWidget {
               backgroundColor: AppColors.primaryGreen,
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              content: Row(children: const [
+              content: Row(children: [
                 Icon(Icons.download_done_rounded, color: Colors.white, size: 20),
                 SizedBox(width: 10),
-                Text('Receipt downloaded successfully!', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
+                Text(lang.receiptDownloaded, style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
               ]),
             ));
           },
@@ -1244,7 +2106,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
       ),
       child: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('Accumulated funds',
+          Text(lang.accumulatedFundsLabel,
               style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                   fontWeight: FontWeight.w600)),
           Text(_fmt(_accumulated),
@@ -1253,7 +2115,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
         ]),
         const SizedBox(height: 8),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('Service fee (20%)',
+          Text(lang.serviceFee20,
               style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                   fontWeight: FontWeight.w600)),
           Text('− ${_fmt(_deduction)}',
@@ -1262,7 +2124,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
         ]),
         const Divider(height: 16),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('Recipient receives',
+          Text(lang.recipientReceives,
               style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                   fontWeight: FontWeight.w600)),
           Text(_fmt(_netAmount),
@@ -1293,14 +2155,14 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
                 color: Color(0xFF607D8B), size: 22),
           ),
           const SizedBox(width: 14),
-          const Expanded(child: Column(
+          Expanded(child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Transfer to WatSim Wallet',
+              Text(lang.transferToWatsim,
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary)),
               SizedBox(height: 2),
-              Text('Send accumulated funds to another user',
+              Text(lang.sendAccumulatedFunds,
                   style: TextStyle(fontSize: 12,
                       color: AppColors.textSecondary)),
             ],
@@ -1364,14 +2226,14 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFEF9A9A)),
               ),
-              child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Icon(Icons.warning_amber_rounded,
                     color: Color(0xFFE53935), size: 22),
                 SizedBox(width: 10),
                 Expanded(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('No WatSim Account Found',
+                    Text(lang.noWatsimAccount,
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                             color: Color(0xFFB71C1C))),
                     SizedBox(height: 4),
@@ -1392,7 +2254,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
             width: double.infinity,
             child: ElevatedButton.icon(
               icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-              label: const Text('Continue'),
+              label: Text(lang.continueLabel2),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF607D8B),
                 minimumSize: const Size(double.infinity, 52),
@@ -1455,7 +2317,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
           ),
           child: Column(children: [
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('From',
+              Text(lang.fromLabel,
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                       fontWeight: FontWeight.w600)),
               Text(widget.sourceOrder.product.name,
@@ -1464,7 +2326,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
             ]),
             const SizedBox(height: 8),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('To (WatSim)',
+              Text(lang.toWatsim,
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                       fontWeight: FontWeight.w600)),
               Text(_phoneCtrl.text.trim(),
@@ -1473,7 +2335,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
             ]),
             const Divider(height: 16),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('Gross amount',
+              Text(lang.grossAmount,
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                       fontWeight: FontWeight.w600)),
               Text(_fmt(_accumulated),
@@ -1482,7 +2344,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
             ]),
             const SizedBox(height: 6),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('Service fee (20%)',
+              Text(lang.serviceFee20,
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                       fontWeight: FontWeight.w600)),
               Text('− ${_fmt(_deduction)}',
@@ -1491,7 +2353,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
             ]),
             const Divider(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('Recipient receives',
+              Text(lang.recipientReceives,
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                       fontWeight: FontWeight.w600)),
               Text(_fmt(_netAmount),
@@ -1574,7 +2436,7 @@ class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
               size: 44, color: AppColors.primaryGreen),
         ),
         const SizedBox(height: 16),
-        const Text('Transfer Successful!',
+        Text(lang.transferSuccessful,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary)),
@@ -1686,6 +2548,8 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
       'Withdrawal Processed',
       '${_fmt(_netAmount)} credited to your wallet after 30% charge (${_fmt(_charge)}) on ${widget.order.product.name}.',
     );
+    // Remove the order from the order screen after successful withdrawal
+    OrderState.instance.removeOrder(widget.order.orderNumber);
     setState(() => _done = true);
   }
 
@@ -1975,13 +2839,66 @@ class _FullyPaidBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.primaryGreen.withOpacity(0.3)),
       ),
-      child: Row(children: const [
+      child: Row(children: [
         Icon(Icons.check_circle_rounded, color: AppColors.primaryGreen, size: 28),
         SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('All instalments paid!', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.primaryGreen)),
+          Text(lang.allInstalmentsPaid, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.primaryGreen)),
           SizedBox(height: 2),
-          Text('This order is fully settled. Nothing more due.', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+          Text(lang.orderFullySettled, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        ])),
+      ]),
+    );
+  }
+}
+
+// ── Delivery Requested banner ──────────────────────────────────────────────
+class _DeliveryRequestedBanner extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE3F2FD),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF1565C0).withOpacity(0.35)),
+      ),
+      child: Row(children: [
+        Icon(Icons.local_shipping_rounded, color: Color(0xFF1565C0), size: 28),
+        SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(lang.deliveryRequestedTitle, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF1565C0))),
+          SizedBox(height: 2),
+          Text(lang.deliveryOnTheWay, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        ])),
+      ]),
+    );
+  }
+}
+
+// ── Delivery Completed banner ──────────────────────────────────────────────
+class _DeliveryCompletedBanner extends StatelessWidget {
+  final String productName;
+  const _DeliveryCompletedBanner({required this.productName});
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.primaryGreen.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primaryGreen.withOpacity(0.35)),
+      ),
+      child: Row(children: [
+        Icon(Icons.verified_rounded, color: AppColors.primaryGreen, size: 28),
+        SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(lang.productDeliveredCelebration, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.primaryGreen)),
+          SizedBox(height: 2),
+          Text('Your product was successfully delivered. Thank you for using WatSim!', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
         ])),
       ]),
     );
@@ -1998,14 +2915,17 @@ class _ThisMonthPaidBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lang = LanguageProvider.of(context);
-    final nextIdx = order.currentInstallmentIndex + 1;
-    String nextInfo;
-    if (nextIdx >= order.totalInstallments) {
-      nextInfo = 'This was your last instalment \ud83c\udf89';
+    // Compute contribution end date
+    final DateTime endDate;
+    if (order.paymentFrequency == 'Daily') {
+      endDate = order.confirmedAt.add(Duration(days: order.months * 30));
+    } else if (order.paymentFrequency == 'Weekly') {
+      endDate = order.confirmedAt.add(Duration(days: order.months * 4 * 7));
     } else {
-      final nextDate = order.installmentDueDate(nextIdx);
-      nextInfo = 'Next payment due ${nextDate.day} ${monthName(nextDate.month)} ${nextDate.year}';
+      endDate = DateTime(order.confirmedAt.year, order.confirmedAt.month + order.months, order.confirmedAt.day);
     }
+    final endDateInfo = 'Contribution ends ${endDate.day} ${monthName(endDate.month)} ${endDate.year}';
+
     final periodLabel = order.paymentFrequency == 'Daily'
         ? "Today's payment done"
         : order.paymentFrequency == 'Weekly'
@@ -2027,13 +2947,11 @@ class _ThisMonthPaidBanner extends StatelessWidget {
           child: Row(children: [
             const Icon(Icons.calendar_month_rounded, size: 16, color: AppColors.primaryGreen),
             const SizedBox(width: 8),
-            Expanded(child: Text(nextInfo, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textSecondary))),
+            Expanded(child: Text(endDateInfo, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textSecondary))),
           ]),
         ),
-        if (nextIdx < order.totalInstallments) ...[
-          const SizedBox(height: 10),
-          Text('${order.remainingPayments} instalment${order.remainingPayments == 1 ? '' : 's'} remaining', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-        ],
+        const SizedBox(height: 10),
+        Text('${order.remainingPayments} instalment${order.remainingPayments == 1 ? '' : 's'} remaining', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
       ]),
     );
   }
@@ -2641,7 +3559,7 @@ class _InstallRow extends StatelessWidget {
                 : Text(index.toString().padLeft(2, '0'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: circleTextColor)))),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Instalment $index/$total', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
+          Text(lang.instalmentCount(index, total), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
               color: isPaid ? AppColors.textMuted : AppColors.textPrimary, decoration: isPaid ? TextDecoration.lineThrough : null)),
           Text(date, style: TextStyle(fontSize: 12, color: date == 'Immediate' ? AppColors.primaryGreen : AppColors.textMuted,
               fontWeight: date == 'Immediate' ? FontWeight.w600 : FontWeight.normal)),
@@ -2729,7 +3647,7 @@ class _PaymentSuccessSheet extends StatelessWidget {
             ),
           ],
         ] else ...[
-          Text('Contribution added to your accumulated funds.', textAlign: TextAlign.center,
+          Text(lang.contributionAddedFunds, textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.5)),
           const SizedBox(height: 8),
           Text('Accumulated: ${_fmtAmount(order.accumulatedFunds)}',
@@ -2877,10 +3795,10 @@ class _ContributionSheetState extends State<_ContributionSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(children: const [
+                    Row(children: [
                       Icon(Icons.verified_rounded, size: 16, color: AppColors.primaryGreen),
                       SizedBox(width: 6),
-                      Text('This will complete your order!',
+                      Text(lang.thisWillCompleteOrder,
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.primaryGreen)),
                     ]),
                     if (overpayPreview > 0) ...[

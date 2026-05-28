@@ -33,6 +33,22 @@ class WalletState {
 
   int _balance = 0;
 
+  // Tracks the user's remaining BNPL contribution allowance.
+  int _maxContribution = 500000;
+  int get maxContribution => _maxContribution;
+  void deductMaxContribution(int amount) {
+    _maxContribution = (_maxContribution - amount).clamp(0, _maxContribution);
+    _notify();
+  }
+
+  /// Restore [amount] to the BNPL contribution allowance.
+  /// Called when a user exchanges a product (removes the old product's price)
+  /// or when the cap needs to be partially reversed.
+  void restoreMaxContribution(int amount) {
+    _maxContribution = (_maxContribution + amount).clamp(0, 500000);
+    _notify();
+  }
+
   int get balance => _balance;
 
   String get balanceFormatted {

@@ -5,6 +5,7 @@ import 'screens/home_screen.dart';
 import 'screens/catalogue_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/referral_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/messaging_screen.dart';
 import 'services/language_service.dart';
@@ -60,7 +61,7 @@ class _MainShellState extends State<MainShell> {
       const CatalogueScreen(),
       const MessagingScreen(),
       HistoryScreen(initialTab: widget.initialHistoryTab),
-      const ProfileScreen(),
+      const ReferralScreen(isNavTab: true),
     ];
   }
 
@@ -164,8 +165,8 @@ class _AppBottomNavState extends State<AppBottomNav> {
                 onTap: () => widget.onTap(3),
               ),
               _NavItem(
-                icon: Icons.person_rounded,
-                label: lang.navProfile,
+                icon: Icons.card_giftcard_rounded,
+                label: lang.navReferrals,
                 selected: widget.currentIndex == 4,
                 onTap: () => widget.onTap(4),
               ),

@@ -214,7 +214,7 @@ class _WalletScreenState extends State<WalletScreen> {
             ),
             const SizedBox(height: 24),
 
-            // ── Deposit Action ───────────────────────────────────────────────
+            // ── Add from Wallet ───────────────────────────────────────────────
             AppCard(
               padding: const EdgeInsets.all(20),
               child: Row(
@@ -234,7 +234,7 @@ class _WalletScreenState extends State<WalletScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(lang.addMoney,
+                        const Text('Add from Wallet',
                             style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
@@ -263,46 +263,6 @@ class _WalletScreenState extends State<WalletScreen> {
                               fontWeight: FontWeight.w700)),
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // ── BNPL banner ──────────────────────────────────────────────────
-            GradientCard(
-              padding: const EdgeInsets.all(18),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(lang.buyNow,
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 4),
-                        Text(
-                          lang.shopInstallments,
-                          style: TextStyle(
-                              color: Colors.white.withOpacity(0.7), fontSize: 12, height: 1.4),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                              color: AppColors.primaryGreen,
-                              borderRadius: BorderRadius.circular(8)),
-                          child: Text(lang.explore,
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.5)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.shopping_cart_rounded, size: 60, color: Colors.white24),
                 ],
               ),
             ),

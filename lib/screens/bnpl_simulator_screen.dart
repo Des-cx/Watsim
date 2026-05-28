@@ -22,10 +22,11 @@ class BnplSimulatorScreen extends StatefulWidget {
 }
 
 class _BnplSimulatorScreenState extends State<BnplSimulatorScreen> {
-  int _selectedMonths = 3; // 1–36
+  int? _selectedMonths; // null = not yet entered
   String? _paymentFrequency; // 'Daily', 'Weekly', 'Monthly'
-  final TextEditingController _monthsController = TextEditingController(text: '3');
+  final TextEditingController _monthsController = TextEditingController();
   final FocusNode _monthsFocusNode = FocusNode();
+  bool _isCalculating = false;
 
   @override
   void dispose() {
@@ -82,7 +83,7 @@ class _BnplSimulatorScreenState extends State<BnplSimulatorScreen> {
       _accountCreationFee + _deliveryFee + _pickUpFee + _stockingFee;
 
   int get _total => _basePrice + _totalFees;
-  int get _months => _selectedMonths;
+  int get _months => _selectedMonths ?? 1;
   int get _monthly => _total ~/ _months;
 
   int get _installmentCount {
@@ -275,84 +276,145 @@ class _BnplSimulatorScreenState extends State<BnplSimulatorScreen> {
               style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _monthsController,
-                    focusNode: _monthsFocusNode,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      hintText: 'e.g. 3',
-                      suffixText: 'months',
-                      suffixStyle: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.primaryGreen),
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(
-                            color: AppColors.primaryGreen, width: 2),
-                      ),
-                      filled: true,
-                      fillColor: AppColors.white,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
-                    ),
-                    onChanged: (val) {
-                      final parsed = int.tryParse(val.trim()) ?? 0;
-                      if (parsed >= 1 && parsed <= 36) {
-                        setState(() {
-                          _selectedMonths = parsed;
-                          // Reset monthly freq if only 1 month
-                          if (parsed == 1 && _paymentFrequency == 'Monthly') {
-                            _paymentFrequency = null;
-                          }
-                        });
-                      }
-                    },
-                  ),
+            TextField(
+              controller: _monthsController,
+              focusNode: _monthsFocusNode,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                hintText: 'e.g. 3',
+                suffixText: 'months',
+                suffixStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primaryGreen),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14)),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                      color: AppColors.primaryGreen, width: 2),
                 ),
-                const SizedBox(width: 12),
-                // Fee badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryGreen.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.primaryGreen.withOpacity(0.3)),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        '${_feePercent(_selectedMonths)}%',
-                        style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primaryGreen),
-                      ),
-                      const Text(
-                        'fee',
-                        style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                filled: true,
+                fillColor: AppColors.white,
+                contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16, vertical: 14),
+              ),
+              onChanged: (val) {
+                final parsed = int.tryParse(val.trim()) ?? 0;
+                if (parsed >= 1 && parsed <= 36) {
+                  setState(() {
+                    _isCalculating = true;
+                    // Reset monthly freq if only 1 month
+                    if (parsed == 1 && _paymentFrequency == 'Monthly') {
+                      _paymentFrequency = null;
+                    }
+                  });
+                  // Simulate calculation delay then reveal results
+                  Future.delayed(const Duration(milliseconds: 900), () {
+                    if (mounted) {
+                      setState(() {
+                        _selectedMonths = parsed;
+                        _isCalculating = false;
+                      });
+                    }
+                  });
+                } else if (val.trim().isEmpty) {
+                  setState(() {
+                    _selectedMonths = null;
+                    _isCalculating = false;
+                  });
+                }
+              },
             ),
             const SizedBox(height: 16),
 
-            // Contribution details
-            Text(lang.instalmentDetails,
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textMuted,
-                    letterSpacing: 1)),
-            const SizedBox(height: 8),
+            // Payment amounts per frequency — only shown once months are entered
+            if (_isCalculating) ...[
+              AppCard(
+                padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+                child: Column(
+                  children: [
+                    const SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: AppColors.primaryGreen,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Calculating your plan...',
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (_selectedMonths != null) ...[
+              AppCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Payment Amount Options',
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Based on $_selectedMonths ${_selectedMonths == 1 ? 'month' : 'months'} contribution period',
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 14),
+                    // Daily option (always shown)
+                    _frequencyAmountTile(
+                      icon: Icons.today_rounded,
+                      label: lang.freqDaily,
+                      sublabel: '${_selectedMonths! * 30} payments',
+                      amount: _total ~/ (_selectedMonths! * 30),
+                      suffix: '/day',
+                    ),
+                    const SizedBox(height: 10),
+                    // Weekly option (always shown)
+                    _frequencyAmountTile(
+                      icon: Icons.date_range_rounded,
+                      label: lang.freqWeekly,
+                      sublabel: '${_selectedMonths! * 4} payments',
+                      amount: _total ~/ (_selectedMonths! * 4),
+                      suffix: '/week',
+                    ),
+                    // Monthly only if > 1 month
+                    if (_selectedMonths! > 1) ...[
+                      const SizedBox(height: 10),
+                      _frequencyAmountTile(
+                        icon: Icons.calendar_month_rounded,
+                        label: lang.freqMonthly,
+                        sublabel: '$_selectedMonths payments',
+                        amount: _total ~/ _selectedMonths!,
+                        suffix: '/month',
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+
+            // Contribution details — only shown once months are entered
+            if (_selectedMonths != null && !_isCalculating) ...[
+              Text(lang.instalmentDetails,
+                  style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textMuted,
+                      letterSpacing: 1)),
+              const SizedBox(height: 8),
             // Total cost breakdown
             AppCard(
               padding: const EdgeInsets.all(16),
@@ -400,73 +462,14 @@ class _BnplSimulatorScreenState extends State<BnplSimulatorScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-
-            // Payment amounts per frequency
-            AppCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Payment Amount Options',
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Based on $_selectedMonths ${_selectedMonths == 1 ? 'month' : 'months'} contribution period',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                  ),
-                  const SizedBox(height: 14),
-                  // Daily option (always shown)
-                  _frequencyAmountTile(
-                    icon: Icons.today_rounded,
-                    label: lang.freqDaily,
-                    sublabel: '${_selectedMonths * 30} payments',
-                    amount: _total ~/ (_selectedMonths * 30),
-                    suffix: '/day',
-                    isSelected: _paymentFrequency == 'Daily',
-                    onTap: () => setState(() => _paymentFrequency = 'Daily'),
-                  ),
-                  const SizedBox(height: 10),
-                  // Weekly option (always shown)
-                  _frequencyAmountTile(
-                    icon: Icons.date_range_rounded,
-                    label: lang.freqWeekly,
-                    sublabel: '${_selectedMonths * 4} payments',
-                    amount: _total ~/ (_selectedMonths * 4),
-                    suffix: '/week',
-                    isSelected: _paymentFrequency == 'Weekly',
-                    onTap: () => setState(() => _paymentFrequency = 'Weekly'),
-                  ),
-                  // Monthly only if > 1 month
-                  if (_selectedMonths > 1) ...[
-                    const SizedBox(height: 10),
-                    _frequencyAmountTile(
-                      icon: Icons.calendar_month_rounded,
-                      label: lang.freqMonthly,
-                      sublabel: '$_selectedMonths payments',
-                      amount: _total ~/ _selectedMonths,
-                      suffix: '/month',
-                      isSelected: _paymentFrequency == 'Monthly',
-                      onTap: () => setState(() => _paymentFrequency = 'Monthly'),
-                    ),
-                  ],
-                ],
-              ),
-            ),
             const SizedBox(height: 24),
 
             ElevatedButton(
-              onPressed: _paymentFrequency != null ? () => _goToConfirmPlan(context) : null,
-              child: Text(_paymentFrequency == null
-                  ? lang.selectFrequencyFirst2
-                  : lang.confirmThisPlan),
+              onPressed: () => _goToConfirmPlan(context),
+              child: Text(lang.confirmThisPlan),
             ),
             const SizedBox(height: 24),
+            ], // end if (_selectedMonths != null && !_isCalculating)
           ],
         ),
       ),
@@ -479,74 +482,61 @@ class _BnplSimulatorScreenState extends State<BnplSimulatorScreen> {
     required String sublabel,
     required int amount,
     required String suffix,
-    required bool isSelected,
-    required VoidCallback onTap,
   }) {
     final fmtAmount = '${amount ~/ 1000},${(amount % 1000).toString().padLeft(3, '0')} FCFA';
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryGreen : AppColors.offWhite,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? AppColors.primaryGreen : const Color(0xFFD0E8E5),
-            width: isSelected ? 2 : 1,
-          ),
-          boxShadow: isSelected
-              ? [BoxShadow(color: AppColors.primaryGreen.withOpacity(0.18), blurRadius: 8, offset: const Offset(0, 3))]
-              : [],
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.offWhite,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: const Color(0xFFD0E8E5),
+          width: 1,
         ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: isSelected ? Colors.white.withOpacity(0.2) : AppColors.primaryGreen.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 20, color: isSelected ? Colors.white : AppColors.primaryGreen),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.primaryGreen.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: isSelected ? Colors.white : AppColors.textPrimary)),
-                  Text(sublabel,
-                      style: TextStyle(
-                          fontSize: 11,
-                          color: isSelected ? Colors.white70 : AppColors.textMuted)),
-                ],
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            child: Icon(icon, size: 20, color: AppColors.primaryGreen),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(fmtAmount,
-                    style: TextStyle(
+                Text(label,
+                    style: const TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: isSelected ? Colors.white : AppColors.primaryGreen)),
-                Text(suffix,
-                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary)),
+                Text(sublabel,
+                    style: const TextStyle(
                         fontSize: 11,
-                        color: isSelected ? Colors.white70 : AppColors.textMuted)),
+                        color: AppColors.textMuted)),
               ],
             ),
-            if (isSelected) ...[
-              const SizedBox(width: 10),
-              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(fmtAmount,
+                  style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primaryGreen)),
+              Text(suffix,
+                  style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textMuted)),
             ],
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -658,9 +648,9 @@ class _ConfirmPlanScreenState extends State<ConfirmPlanScreen> {
               contributionAmounts: [amount],
             );
             int overpay = 0;
-            if (amount >= basePrice) {
+            if (amount >= totalAmount) {
               order.markFullyPaid();
-              overpay = amount - basePrice;
+              overpay = amount - totalAmount;
               if (overpay > 0) {
                 wallet.refundOverpay(product.name, overpay);
               }
@@ -1198,10 +1188,12 @@ class _PaymentAmountSheetState extends State<_PaymentAmountSheet> {
       setState(() => _error = 'Please enter a valid amount.');
       return;
     }
-    if (amount > widget.totalAmount) {
-      setState(() => _error = 'Amount cannot exceed total: ${_fmt(widget.totalAmount)}');
+    final walletBalance = WalletState.instance.balance;
+    if (amount > walletBalance) {
+      setState(() => _error = 'Exceeds wallet balance: ${_fmt(walletBalance)}');
       return;
     }
+    // Amounts above totalAmount are allowed — excess is refunded to wallet after order creation.
     widget.onAmountConfirmed(amount);
   }
 
@@ -1214,6 +1206,9 @@ class _PaymentAmountSheetState extends State<_PaymentAmountSheet> {
   @override
   Widget build(BuildContext context) {
     final lang = LanguageProvider.of(context);
+    final int overpayPreview = _typedAmount > widget.totalAmount
+        ? _typedAmount - widget.totalAmount
+        : 0;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
@@ -1291,6 +1286,30 @@ class _PaymentAmountSheetState extends State<_PaymentAmountSheet> {
                     Text(
                       _fmt(_typedAmount),
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.primaryGreen),
+                    ),
+                  ],
+                ),
+              ),
+            // Overpay refund notice — shown when entered amount exceeds the total
+            if (overpayPreview > 0)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.account_balance_wallet_outlined, size: 16, color: Colors.amber.shade700),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${_fmt(overpayPreview)} above the total will be refunded to your wallet.',
+                        style: TextStyle(fontSize: 12, color: Colors.amber.shade800, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ],
                 ),

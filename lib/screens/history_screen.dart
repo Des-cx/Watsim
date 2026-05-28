@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../wallet_state.dart';
@@ -883,370 +886,45 @@ class _OrderCardState extends State<_OrderCard> {
   String _fmt(int v) =>
       '${v ~/ 1000},${(v % 1000).toString().padLeft(3, '0')} FCFA';
 
-  // ── Delivery Details sheet ─────────────────────────────────────────────
+  // ── Delivery sheet (matches order_detail_screen) ─────────────────────────
   void _showDeliveryDetails(BuildContext context) {
-    final nameCtrl = TextEditingController(text: 'Jean-Paul Mbarga');
-    final idCtrl = TextEditingController(text: 'CM-2024-0087432');
-    final neighbourhoodCtrl = TextEditingController();
-    final cityCtrl = TextEditingController();
-    int quantity = 1;
-    TimeOfDay? deliveryTime;
-    final formKey = GlobalKey<FormState>();
-
+    final lang = LanguageProvider.of(context);
     showModalBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          final lang = LanguageProvider.of(ctx);
-          return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+      isScrollControlled: true,
+      builder: (_) => _HistoryDeliverySheet(
+        order: order,
+        onDeliveryConfirmed: () {
+          order.markDeliveryRequested();
+          NotificationState.instance.onDeliveryRequested(order.product.name);
+          setState(() {});
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 5),
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              content: Row(
                 children: [
-                  Center(
-                    child: Container(
-                      width: 40, height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD0D0D0),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Container(
-                        width: 42, height: 42,
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryGreen.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.local_shipping_outlined,
-                            color: AppColors.primaryGreen, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(lang.deliveryDetails,
-                          style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textPrimary)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 54),
-                    child: Text('Confirm your identity and delivery info',
-                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-                  ),
-                  const SizedBox(height: 22),
-                  Form(
-                    key: formKey,
+                  Icon(Icons.local_shipping_rounded, color: Colors.white, size: 22),
+                  SizedBox(width: 12),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        // ── Full Name ──────────────────────────────
-                        const _FieldLabel('FULL NAME'),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: nameCtrl,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: _inputDeco(
-                            label: 'Full name',
-                            hint: 'e.g. Jean-Paul Mbarga',
-                            icon: Icons.person_outline_rounded,
-                          ),
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? 'Required' : null,
-                        ),
-                        const SizedBox(height: 14),
-
-                        // ── ID Card ────────────────────────────────
-                        const _FieldLabel('ID CARD NUMBER'),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: idCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: _inputDeco(
-                            label: 'ID card number',
-                            hint: 'e.g. CM-2024-0087432',
-                            icon: Icons.credit_card_rounded,
-                          ),
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? 'Required' : null,
-                        ),
-                        const SizedBox(height: 14),
-
-                        // ── Quantity ───────────────────────────────
-                        const _FieldLabel('QUANTITY'),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: AppColors.offWhite,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFD0E8E5)),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(lang.numberOfItems,
-                                  style: TextStyle(
-                                      fontSize: 14,
-                                      color: AppColors.textSecondary)),
-                              Row(
-                                children: [
-                                  GestureDetector(
-                                    onTap: () {
-                                      if (quantity > 1)
-                                        setSheet(() => quantity--);
-                                    },
-                                    child: Container(
-                                      width: 32, height: 32,
-                                      decoration: BoxDecoration(
-                                        color: quantity > 1
-                                            ? AppColors.primaryGreen
-                                                .withOpacity(0.1)
-                                            : Colors.grey.withOpacity(0.08),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Icon(Icons.remove_rounded,
-                                          size: 16,
-                                          color: quantity > 1
-                                              ? AppColors.primaryGreen
-                                              : AppColors.textMuted),
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 14),
-                                    child: Text('$quantity',
-                                        style: const TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColors.textPrimary)),
-                                  ),
-                                  GestureDetector(
-                                    onTap: () {
-                                      if (quantity < 10)
-                                        setSheet(() => quantity++);
-                                    },
-                                    child: Container(
-                                      width: 32, height: 32,
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primaryGreen
-                                            .withOpacity(0.1),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(Icons.add_rounded,
-                                          size: 16,
-                                          color: AppColors.primaryGreen),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // ── Neighbourhood ──────────────────────────
-                        const _FieldLabel('NEIGHBOURHOOD'),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: neighbourhoodCtrl,
-                          decoration: _inputDeco(
-                            label: 'Neighbourhood',
-                            hint: 'e.g. Bastos, Nlongkak…',
-                            icon: Icons.location_city_outlined,
-                          ),
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? 'Required' : null,
-                        ),
-                        const SizedBox(height: 14),
-
-                        // ── City ───────────────────────────────────
-                        const _FieldLabel('CITY'),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: cityCtrl,
-                          decoration: _inputDeco(
-                            label: 'City',
-                            hint: 'e.g. Yaoundé, Douala…',
-                            icon: Icons.location_on_outlined,
-                          ),
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? 'Required' : null,
-                        ),
-                        const SizedBox(height: 14),
-
-                        // ── Delivery time ──────────────────────────
-                        const _FieldLabel('DELIVERY TIME'),
-                        const SizedBox(height: 6),
-                        GestureDetector(
-                          onTap: () async {
-                            final picked = await showTimePicker(
-                              context: ctx,
-                              initialTime: deliveryTime ?? TimeOfDay.now(),
-                              builder: (c, child) => Theme(
-                                data: Theme.of(c).copyWith(
-                                  colorScheme: const ColorScheme.light(
-                                    primary: AppColors.primaryGreen,
-                                    onPrimary: Colors.white,
-                                    surface: Colors.white,
-                                  ),
-                                ),
-                                child: child!,
-                              ),
-                            );
-                            if (picked != null) setSheet(() => deliveryTime = picked);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 15),
-                            decoration: BoxDecoration(
-                              color: AppColors.offWhite,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                  color: deliveryTime != null
-                                      ? AppColors.primaryGreen
-                                      : const Color(0xFFD0E8E5),
-                                  width: deliveryTime != null ? 2 : 1),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.access_time_rounded,
-                                    color: AppColors.primaryGreen, size: 20),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    deliveryTime != null
-                                        ? 'Delivery at ${deliveryTime!.format(ctx)}'
-                                        : 'Select delivery time',
-                                    style: TextStyle(
-                                        fontSize: 14,
-                                        color: deliveryTime != null
-                                            ? AppColors.textPrimary
-                                            : AppColors.textMuted),
-                                  ),
-                                ),
-                                Icon(Icons.keyboard_arrow_down_rounded,
-                                    color: deliveryTime != null
-                                        ? AppColors.primaryGreen
-                                        : AppColors.textMuted),
-                              ],
-                            ),
-                          ),
-                        ),
+                        Text(lang.deliveryDetailsReceived,
+                            style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white, fontSize: 14)),
+                        SizedBox(height: 2),
+                        Text(lang.deliveryDetailsBody,
+                            style: TextStyle(color: Colors.white70, fontSize: 12)),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: () {
-                      if (!(formKey.currentState?.validate() ?? false)) return;
-                      if (deliveryTime == null) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Please select a delivery time'),
-                            backgroundColor: AppColors.warning,
-                          ),
-                        );
-                        return;
-                      }
-                      // Close info sheet and open PIN confirmation
-                      Navigator.pop(ctx);
-                      _showDeliveryPinConfirm(
-                        context,
-                        fullName: nameCtrl.text.trim(),
-                        idCard: idCtrl.text.trim(),
-                        quantity: quantity,
-                        city: cityCtrl.text.trim(),
-                        neighbourhood: neighbourhoodCtrl.text.trim(),
-                        deliveryTime: deliveryTime!,
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      minimumSize: const Size(double.infinity, 52),
-                      backgroundColor: AppColors.primaryGreen,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: Text(lang.continueToPIN,
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                  ),
                 ],
               ),
-            ),
-          ),
-        );
-        }, // end StatefulBuilder
-      ),
-    );
-  }
-
-  InputDecoration _inputDeco({
-    required String label,
-    required String hint,
-    required IconData icon,
-  }) {
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      prefixIcon: Icon(icon, color: AppColors.primaryGreen, size: 20),
-      border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFD0E8E5))),
-      enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFD0E8E5))),
-      focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primaryGreen, width: 2)),
-      filled: true,
-      fillColor: AppColors.offWhite,
-    );
-  }
-
-  // ── Delivery PIN Confirmation sheet ────────────────────────────────────
-  void _showDeliveryPinConfirm(
-    BuildContext context, {
-    required String fullName,
-    required String idCard,
-    required int quantity,
-    required String city,
-    required String neighbourhood,
-    required TimeOfDay deliveryTime,
-  }) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (_) => _DeliveryPinSheet(
-        fullName: fullName,
-        idCard: idCard,
-        quantity: quantity,
-        productName: order.product.name,
-        orderNumber: order.orderNumber,
-        onPinConfirmed: () {
-          Navigator.pop(context);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Delivery confirmed for $fullName · $city, $neighbourhood at ${deliveryTime.format(context)}',
-              ),
-              backgroundColor: AppColors.primaryGreen,
             ),
           );
         },
@@ -1306,7 +984,7 @@ class _OrderCardState extends State<_OrderCard> {
             ),
             child: Column(children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Accumulated funds',
+                Text(lang.accumulatedFundsLabel,
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                         fontWeight: FontWeight.w600)),
                 Text(fmt(accumulated),
@@ -1315,7 +993,7 @@ class _OrderCardState extends State<_OrderCard> {
               ]),
               const SizedBox(height: 8),
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Service fee (20%)',
+                Text(lang.serviceFee20,
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                         fontWeight: FontWeight.w600)),
                 Text('− ${fmt(deduction)}',
@@ -1324,7 +1002,7 @@ class _OrderCardState extends State<_OrderCard> {
               ]),
               const Divider(height: 16),
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Recipient receives',
+                Text(lang.recipientReceives,
                     style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                         fontWeight: FontWeight.w600)),
                 Text(fmt(netAmount),
@@ -1356,14 +1034,14 @@ class _OrderCardState extends State<_OrderCard> {
                       color: Color(0xFF607D8B), size: 22),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(child: Column(
+                Expanded(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Transfer to WatSim Wallet',
+                    Text(lang.transferToWatsim,
                         style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800,
                             color: AppColors.textPrimary)),
                     SizedBox(height: 2),
-                    Text('Send accumulated funds to another user',
+                    Text(lang.sendAccumulatedFunds,
                         style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   ],
                 )),
@@ -1429,14 +1107,14 @@ class _OrderCardState extends State<_OrderCard> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFEF9A9A)),
                     ),
-                    child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Icon(Icons.warning_amber_rounded,
                           color: Color(0xFFE53935), size: 22),
                       SizedBox(width: 10),
                       Expanded(child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('No WatSim Account Found',
+                          Text(lang.noWatsimAccount,
                               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                                   color: Color(0xFFB71C1C))),
                           SizedBox(height: 4),
@@ -1457,7 +1135,7 @@ class _OrderCardState extends State<_OrderCard> {
                   width: double.infinity,
                   child: ElevatedButton.icon(
                     icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                    label: const Text('Continue'),
+                    label: Text(lang.continueLabel2),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF607D8B),
                       minimumSize: const Size(double.infinity, 52),
@@ -1520,7 +1198,7 @@ class _OrderCardState extends State<_OrderCard> {
                 ),
                 child: Column(children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Text('From',
+                    Text(lang.fromLabel,
                         style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                             fontWeight: FontWeight.w600)),
                     Text(order.product.name,
@@ -1529,7 +1207,7 @@ class _OrderCardState extends State<_OrderCard> {
                   ]),
                   const SizedBox(height: 8),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Text('To (WatSim)',
+                    Text(lang.toWatsim,
                         style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                             fontWeight: FontWeight.w600)),
                     Text(phoneCtrl.text.trim(),
@@ -1538,7 +1216,7 @@ class _OrderCardState extends State<_OrderCard> {
                   ]),
                   const Divider(height: 16),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Text('Gross amount',
+                    Text(lang.grossAmount,
                         style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                             fontWeight: FontWeight.w600)),
                     Text(fmt(accumulated),
@@ -1547,7 +1225,7 @@ class _OrderCardState extends State<_OrderCard> {
                   ]),
                   const SizedBox(height: 6),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Text('Service fee (20%)',
+                    Text(lang.serviceFee20,
                         style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                             fontWeight: FontWeight.w600)),
                     Text('− ${fmt(deduction)}',
@@ -1556,7 +1234,7 @@ class _OrderCardState extends State<_OrderCard> {
                   ]),
                   const Divider(height: 12),
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    const Text('Recipient receives',
+                    Text(lang.recipientReceives,
                         style: TextStyle(fontSize: 12, color: AppColors.textMuted,
                             fontWeight: FontWeight.w600)),
                     Text(fmt(netAmount),
@@ -1662,7 +1340,7 @@ class _OrderCardState extends State<_OrderCard> {
                     size: 44, color: AppColors.primaryGreen),
               ),
               const SizedBox(height: 16),
-              const Text('Transfer Successful!',
+              Text(lang.transferSuccessful,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary)),
@@ -1809,7 +1487,7 @@ class _OrderCardState extends State<_OrderCard> {
                 setState(() => _withdrawn = true);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('${_fmt(refund)} refunded to your wallet.'),
+                    content: Text(lang.refundedToWallet(_fmt(refund))),
                     backgroundColor: AppColors.primaryGreen,
                   ),
                 );
@@ -1844,139 +1522,42 @@ class _OrderCardState extends State<_OrderCard> {
     );
   }
 
-  // ── Exchange sheet ─────────────────────────────────────────────────────
+  // ── Exchange (matches order_detail_screen: CatalogueScreen + confirm sheet) ─
   void _showExchange(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) {
-        final lang = LanguageProvider.of(ctx);
-        return Container(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CatalogueScreen(
+          exchangeMode: true,
+          exchangeSourceOrder: order,
+          onProductSelectedForExchange: (Product newProduct) {
+            Navigator.pop(context);
+            final newPrice = _parseHistoryProductPrice(newProduct.price);
+            final accumulated = order.accumulatedFunds;
+            final int remaining = (newPrice - accumulated).clamp(0, newPrice);
+            final int overpayPreview = accumulated > newPrice ? accumulated - newPrice : 0;
+            final bool willComplete = accumulated >= newPrice;
+            showModalBottomSheet(
+              context: context,
+              backgroundColor: Colors.transparent,
+              isScrollControlled: true,
+              builder: (_) => _HistoryExchangeConfirmSheet(
+                currentOrder: order,
+                newProduct: newProduct,
+                newPrice: newPrice,
+                accumulated: accumulated,
+                remaining: remaining,
+                overpayPreview: overpayPreview,
+                willComplete: willComplete,
+                onExchanged: () => setState(() { _exchangeRequested = false; }),
+              ),
+            );
+          },
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40, height: 4,
-                decoration: BoxDecoration(
-                    color: const Color(0xFFD0D0D0),
-                    borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Container(
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    color: AppColors.deepTeal.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.swap_horiz_rounded,
-                      color: AppColors.deepTeal, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Text(lang.exchangeProduct,
-                    style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Padding(
-              padding: EdgeInsets.only(left: 54),
-              child: Text(
-                'Request a product exchange for your completed order. Our team will contact you within 24h.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.offWhite,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFD0E8E5)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44, height: 44,
-                    decoration: BoxDecoration(
-                        color: order.product.color,
-                        borderRadius: BorderRadius.circular(10)),
-                    child: Icon(order.product.icon,
-                        color: Colors.white.withOpacity(0.7), size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(order.product.name,
-                            style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary)),
-                        Text(order.orderNumber,
-                            style: const TextStyle(
-                                fontSize: 11, color: AppColors.textMuted)),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.swap_horiz_rounded,
-                      color: AppColors.deepTeal, size: 22),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                setState(() => _exchangeRequested = true);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Exchange request submitted. We\'ll contact you within 24h.'),
-                    backgroundColor: AppColors.deepTeal,
-                  ),
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 52),
-                backgroundColor: AppColors.deepTeal,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-              ),
-              child: Text(lang.submitExchangeRequest,
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(context),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 52),
-                side: const BorderSide(color: AppColors.primaryGreen),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-              ),
-              child: Text(lang.cancel,
-                  style: TextStyle(color: AppColors.primaryGreen)),
-            ),
-          ],
-        ),
-        );
-      }, // end exchange builder
+      ),
     );
   }
+
 
   Widget _sheetRow(String l, String v, {Color? valueColor}) {
     return Row(
@@ -1995,11 +1576,27 @@ class _OrderCardState extends State<_OrderCard> {
     final paidCount = order.paidInstallments.length;
     final progress = paidCount / order.totalInstallments;
 
-    final statusColor = isComplete ? AppColors.primaryGreen : AppColors.deepTeal;
-    final statusLabel = isComplete ? 'Completed' : 'In Progress';
-    final statusIcon = isComplete
-        ? Icons.check_circle_rounded
-        : Icons.timelapse_rounded;
+    final Color statusColor;
+    final String statusLabel;
+    final IconData statusIcon;
+
+    if (order.deliveryCompleted) {
+      statusColor = AppColors.primaryGreen;
+      statusLabel = 'Delivered';
+      statusIcon = Icons.verified_rounded;
+    } else if (order.deliveryRequested) {
+      statusColor = const Color(0xFF1565C0);
+      statusLabel = 'Delivery Requested';
+      statusIcon = Icons.local_shipping_rounded;
+    } else if (isComplete) {
+      statusColor = AppColors.primaryGreen;
+      statusLabel = 'Completed';
+      statusIcon = Icons.check_circle_rounded;
+    } else {
+      statusColor = AppColors.deepTeal;
+      statusLabel = 'In Progress';
+      statusIcon = Icons.timelapse_rounded;
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -2163,7 +1760,8 @@ class _OrderCardState extends State<_OrderCard> {
                         child: _actionBtn(
                           icon: Icons.swap_horiz_rounded,
                           label: 'Transfer',
-                          color: const Color(0xFF607D8B),
+                          subtitle: 'Move to another plan',
+                          color: const Color(0xFF1565C0),
                           onTap: () => _showTransfer(context),
                         ),
                       ),
@@ -2171,7 +1769,8 @@ class _OrderCardState extends State<_OrderCard> {
                       Expanded(
                         child: _actionBtn(
                           icon: Icons.account_balance_wallet_outlined,
-                          label: 'Withdraw',
+                          label: _withdrawn ? 'Withdrawn' : 'Withdraw',
+                          subtitle: _withdrawn ? null : '30% charge applies',
                           color: const Color(0xFFF57C00),
                           disabled: _withdrawn,
                           onTap: _withdrawn ? null : () => _showWithdraw(context),
@@ -2208,42 +1807,105 @@ class _OrderCardState extends State<_OrderCard> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _actionBtn(
-                          icon: Icons.swap_horiz_rounded,
-                          label: _exchangeRequested ? 'Requested' : 'Exchange',
-                          color: const Color(0xFF607D8B),
-                          disabled: _exchangeRequested,
-                          onTap: _exchangeRequested
-                              ? null
-                              : () => _showExchange(context),
+                  // Delivery requested state — show "Mark as Received" button
+                  if (order.deliveryCompleted)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryGreen.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.primaryGreen.withOpacity(0.3)),
+                      ),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon(Icons.verified_rounded, size: 16, color: AppColors.primaryGreen),
+                        SizedBox(width: 8),
+                        Text(lang.productDelivered,
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryGreen)),
+                      ]),
+                    )
+                  else if (order.deliveryRequested)
+                    Column(children: [
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE3F2FD),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF1565C0).withOpacity(0.3)),
+                        ),
+                        child: Row(children: [
+                          Icon(Icons.local_shipping_rounded, size: 16, color: Color(0xFF1565C0)),
+                          SizedBox(width: 8),
+                          Expanded(child: Text(lang.deliveryRequested2,
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1565C0)))),
+                        ]),
+                      ),
+                      const SizedBox(height: 8),
+                      // "Mark as Received" simulates the product being delivered
+                      GestureDetector(
+                        onTap: () {
+                          order.markDeliveryCompleted();
+                          NotificationState.instance.onDeliveryCompleted(order.product.name);
+                          setState(() {});
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryGreen.withOpacity(0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.primaryGreen.withOpacity(0.3)),
+                          ),
+                          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Icon(Icons.check_circle_outline_rounded, size: 16, color: AppColors.primaryGreen),
+                            SizedBox(width: 8),
+                            Text(lang.markAsReceived,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryGreen)),
+                          ]),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _actionBtn(
-                          icon: Icons.undo_rounded,
-                          label: _withdrawn ? 'Withdrawn' : 'Withdraw',
-                          color: AppColors.warning,
-                          disabled: _withdrawn,
-                          onTap: _withdrawn
-                              ? null
-                              : () => _showWithdraw(context),
+                    ])
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _actionBtn(
+                            icon: Icons.swap_horiz_rounded,
+                            label: _exchangeRequested ? 'Requested' : 'Exchange',
+                            subtitle: _exchangeRequested ? null : 'Swap for same price',
+                            color: const Color(0xFF607D8B),
+                            disabled: _exchangeRequested,
+                            onTap: _exchangeRequested
+                                ? null
+                                : () => _showExchange(context),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _actionBtn(
-                          icon: Icons.local_shipping_outlined,
-                          label: 'Delivery',
-                          color: AppColors.primaryGreen,
-                          onTap: () => _showDeliveryDetails(context),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _actionBtn(
+                            icon: Icons.undo_rounded,
+                            label: _withdrawn ? 'Withdrawn' : 'Withdraw',
+                            subtitle: _withdrawn ? null : '30% charge applies',
+                            color: AppColors.warning,
+                            disabled: _withdrawn,
+                            onTap: _withdrawn
+                                ? null
+                                : () => _showWithdraw(context),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _actionBtn(
+                            icon: Icons.local_shipping_outlined,
+                            label: 'Delivery',
+                            subtitle: 'Request delivery',
+                            color: AppColors.primaryGreen,
+                            onTap: () => _showDeliveryDetails(context),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ],
             ),
@@ -2257,6 +1919,7 @@ class _OrderCardState extends State<_OrderCard> {
     required IconData icon,
     required String label,
     required Color color,
+    String? subtitle,
     VoidCallback? onTap,
     bool disabled = false,
   }) {
@@ -2264,7 +1927,7 @@ class _OrderCardState extends State<_OrderCard> {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(
           color: disabled
               ? const Color(0xFFF0F0F0)
@@ -2283,10 +1946,23 @@ class _OrderCardState extends State<_OrderCard> {
                 color: disabled ? AppColors.textMuted : color),
             const SizedBox(height: 4),
             Text(label,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: disabled ? AppColors.textMuted : color)),
+            if (subtitle != null) ...[
+              const SizedBox(height: 2),
+              Text(subtitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 9,
+                      color: disabled
+                          ? AppColors.textMuted
+                          : color.withOpacity(0.70))),
+            ],
           ],
         ),
       ),
@@ -2424,11 +2100,11 @@ class _DeliveryPinSheetState extends State<_DeliveryPinSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  children: const [
+                  children: [
                     Icon(Icons.local_shipping_outlined,
                         color: AppColors.primaryGreen, size: 16),
                     SizedBox(width: 8),
-                    Text('Confirm Delivery',
+                    Text(lang.confirmDelivery,
                         style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -2455,7 +2131,7 @@ class _DeliveryPinSheetState extends State<_DeliveryPinSheet> {
                   fontWeight: FontWeight.w700,
                   color: Colors.white)),
           const SizedBox(height: 6),
-          Text('Authorise this delivery',
+          Text(lang.authoriseDelivery,
               style: TextStyle(
                   fontSize: 13, color: Colors.white.withOpacity(0.55))),
           const SizedBox(height: 20),
@@ -2590,3 +2266,1911 @@ class _MonthBar {
   final double value;
   const _MonthBar(this.label, this.value);
 }
+
+
+int _parseHistoryProductPrice(String priceStr) {
+  final digits = priceStr.replaceAll(RegExp(r'[^0-9]'), '');
+  return int.tryParse(digits) ?? 0;
+}
+
+class _HistoryExchangeConfirmSheet extends StatefulWidget {
+  final ConfirmedOrder currentOrder;
+  final Product newProduct;
+  final int newPrice;
+  final int accumulated;   // funds already in the order
+  final int remaining;     // still needed after applying accumulated (0 if willComplete)
+  final int overpayPreview; // excess above newPrice (0 if accumulated ≤ newPrice)
+  final bool willComplete; // accumulated >= newPrice
+  final VoidCallback onExchanged;
+
+  const _HistoryExchangeConfirmSheet({
+    required this.currentOrder,
+    required this.newProduct,
+    required this.newPrice,
+    required this.accumulated,
+    required this.remaining,
+    required this.overpayPreview,
+    required this.willComplete,
+    required this.onExchanged,
+  });
+
+  @override
+  State<_HistoryExchangeConfirmSheet> createState() => _HistoryExchangeConfirmSheetState();
+}
+
+class _HistoryExchangeConfirmSheetState extends State<_HistoryExchangeConfirmSheet> {
+  bool _showPin = false;
+  bool _done = false;
+  final _pinCtrl = TextEditingController();
+  String? _pinError;
+  static const _validPin = "1234";
+
+  @override
+  void dispose() { _pinCtrl.dispose(); super.dispose(); }
+
+  String _fmt(int v) {
+    final t = v ~/ 1000;
+    final r = (v % 1000).toString().padLeft(3, "0");
+    return "$t,$r FCFA";
+  }
+
+  void _confirm() {
+    if (_pinCtrl.text != _validPin) {
+      setState(() => _pinError = "Incorrect PIN. Please try again.");
+      return;
+    }
+
+    final order      = widget.currentOrder;
+    final newProduct = widget.newProduct;
+    final oldPrice   = order.basePrice;
+
+    // ── 1. Adjust the maximum contribution allowance ──────────────────────
+    // Remove the old product's price from the cap (exchange frees up that slot)
+    // then add back the new product's price.
+    WalletState.instance.restoreMaxContribution(oldPrice);
+    WalletState.instance.deductMaxContribution(widget.newPrice);
+
+    // ── 2. Swap the product & transfer accumulated funds ──────────────────
+    // exchangeProduct resets installment slots and applies the carried funds.
+    final result = order.exchangeProduct(newProduct, widget.newPrice);
+
+    // ── 3. Handle completion outcomes ─────────────────────────────────────
+    if (result.completed) {
+      // Product is immediately paid off — reset cap for this product
+      WalletState.instance.restoreMaxContribution(widget.newPrice);
+
+      // Refund any overpay to wallet
+      if (result.overpay > 0) {
+        WalletState.instance.refundOverpay(newProduct.name, result.overpay);
+        NotificationState.instance.addGenericNotification(
+          "Exchange Complete — Refund",
+          "${_fmt(result.overpay)} refunded to your wallet after exchanging ${order.product.name} for ${newProduct.name}.",
+        );
+      } else {
+        NotificationState.instance.addGenericNotification(
+          "Exchange Complete",
+          "Your accumulated funds exactly covered ${newProduct.name}. Order marked complete.",
+        );
+      }
+    } else {
+      // Partially covered — user continues contributing
+      NotificationState.instance.addGenericNotification(
+        "Product Exchanged",
+        "Switched to ${newProduct.name}. ${_fmt(widget.accumulated)} transferred. ${_fmt(widget.remaining)} still needed.",
+      );
+    }
+
+    widget.onExchanged();
+    setState(() => _done = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final order      = widget.currentOrder;
+    final newProduct = widget.newProduct;
+    final isShortfall = !widget.willComplete && widget.remaining > 0;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(24, 20, 24, bottom + 32),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(child: Container(width: 40, height: 4,
+                decoration: BoxDecoration(color: Colors.grey.withOpacity(0.3), borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 20),
+
+            // ── Done state ───────────────────────────────────────────────
+            if (_done) ...[
+              Center(child: Column(children: [
+                Container(width: 72, height: 72,
+                    decoration: BoxDecoration(color: AppColors.primaryGreen.withOpacity(0.12), shape: BoxShape.circle),
+                    child: Icon(
+                      widget.willComplete ? Icons.verified_rounded : Icons.swap_horiz_rounded,
+                      size: 36, color: AppColors.primaryGreen,
+                    )),
+                const SizedBox(height: 16),
+                Text(
+                  widget.willComplete ? 'Exchange Complete! 🎉' : lang.exchangeConfirmed,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  widget.willComplete
+                      ? widget.overpayPreview > 0
+                          ? "Exchanged for ${newProduct.name} and fully paid off.\n${_fmt(widget.overpayPreview)} refunded to your wallet."
+                          : "Your accumulated funds exactly covered ${newProduct.name}. Order is complete!"
+                      : "Exchanged for ${newProduct.name}.\n${_fmt(widget.accumulated)} transferred. "
+                        "Keep contributing ${_fmt(widget.remaining)} more with your ${order.paymentFrequency.toLowerCase()} payments.",
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.5),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton(onPressed: () => Navigator.pop(context), child: Text(lang.done)),
+              ])),
+
+            // ── PIN entry ────────────────────────────────────────────────
+            ] else if (_showPin) ...[
+              Text(lang.confirmWithPIN,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+              const SizedBox(height: 6),
+              Text("Enter your 4-digit PIN to confirm the exchange.",
+                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+              const SizedBox(height: 20),
+
+              // Product swap summary
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.offWhite, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.divider)),
+                child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(lang.current, style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    Text(order.product.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                  ])),
+                  const Icon(Icons.arrow_forward_rounded, color: AppColors.primaryGreen, size: 20),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Text(lang.newLabel, style: const TextStyle(fontSize: 11, color: AppColors.primaryGreen, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    Text(newProduct.name, textAlign: TextAlign.end, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                  ])),
+                ]),
+              ),
+              const SizedBox(height: 12),
+
+              // Outcome banner
+              if (widget.willComplete && widget.overpayPreview > 0)
+                _infoBanner(Icons.account_balance_wallet_outlined, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "${_fmt(widget.overpayPreview)} will be refunded to your wallet after completing the order.")
+              else if (widget.willComplete)
+                _infoBanner(Icons.check_circle_outline_rounded, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "Your accumulated funds exactly cover ${newProduct.name} — order will be marked complete.")
+              else
+                _infoBanner(Icons.info_outline_rounded, const Color(0xFFF57C00), const Color(0xFFFFF3E0),
+                  "You still need ${_fmt(widget.remaining)} more. Your ${order.paymentFrequency.toLowerCase()} contributions will continue on the new product."),
+
+              const SizedBox(height: 20),
+              TextField(
+                controller: _pinCtrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(labelText: "4-digit PIN", prefixIcon: const Icon(Icons.lock_outline_rounded), counterText: "", errorText: _pinError),
+                onChanged: (_) { if (_pinError != null) setState(() => _pinError = null); },
+              ),
+              const SizedBox(height: 6),
+              Text(lang.demoPIN, style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontStyle: FontStyle.italic)),
+              const SizedBox(height: 20),
+              Row(children: [
+                Expanded(child: OutlinedButton(
+                  onPressed: () => setState(() { _showPin = false; _pinCtrl.clear(); _pinError = null; }),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), side: const BorderSide(color: AppColors.divider), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  child: Text(lang.back, style: const TextStyle(color: AppColors.textSecondary)),
+                )),
+                const SizedBox(width: 12),
+                Expanded(child: ElevatedButton(onPressed: _confirm, style: ElevatedButton.styleFrom(minimumSize: const Size(0, 50)), child: Text(lang.confirm))),
+              ]),
+
+            // ── Review state ─────────────────────────────────────────────
+            ] else ...[
+              Text(lang.exchangeProduct,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+              const SizedBox(height: 6),
+              Text(
+                "Your accumulated funds (${_fmt(widget.accumulated)}) and ${order.paymentFrequency.toLowerCase()} payment frequency will transfer to the new product.",
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+              ),
+              const SizedBox(height: 20),
+
+              // Product comparison card
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.offWhite, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.divider)),
+                child: Column(children: [
+                  Row(children: [
+                    Container(width: 48, height: 48,
+                        decoration: BoxDecoration(color: order.product.color, borderRadius: BorderRadius.circular(10)),
+                        child: Icon(order.product.icon, color: Colors.white, size: 24)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text("Current", style: TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+                      Text(order.product.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                      Text(order.product.price, style: const TextStyle(fontSize: 12, color: AppColors.primaryGreen)),
+                    ])),
+                  ]),
+                  const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Row(children: [
+                    Expanded(child: Divider()),
+                    Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.swap_vert_rounded, color: AppColors.primaryGreen, size: 20)),
+                    Expanded(child: Divider()),
+                  ])),
+                  Row(children: [
+                    Container(width: 48, height: 48,
+                        decoration: BoxDecoration(color: newProduct.color, borderRadius: BorderRadius.circular(10)),
+                        child: Icon(newProduct.icon, color: Colors.white, size: 24)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(lang.newLabel, style: const TextStyle(fontSize: 11, color: AppColors.primaryGreen, fontWeight: FontWeight.w600)),
+                      Text(newProduct.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+                      Text(newProduct.price, style: const TextStyle(fontSize: 12, color: AppColors.primaryGreen)),
+                    ])),
+                  ]),
+                ]),
+              ),
+              const SizedBox(height: 12),
+
+              // Funds transfer summary
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGreen.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.primaryGreen.withOpacity(0.25)),
+                ),
+                child: Column(children: [
+                  _summaryRow(Icons.savings_outlined, "Accumulated funds transferred", _fmt(widget.accumulated), AppColors.primaryGreen),
+                  if (widget.willComplete && widget.overpayPreview > 0) ...[
+                    const SizedBox(height: 8),
+                    _summaryRow(Icons.account_balance_wallet_outlined, "Excess refunded to wallet", _fmt(widget.overpayPreview), AppColors.primaryGreen),
+                  ],
+                  if (!widget.willComplete) ...[
+                    const SizedBox(height: 8),
+                    _summaryRow(Icons.payments_outlined, "Remaining to contribute", _fmt(widget.remaining), const Color(0xFFF57C00)),
+                  ],
+                  const SizedBox(height: 8),
+                  _summaryRow(Icons.repeat_rounded, "Payment frequency kept", order.paymentFrequency, AppColors.textSecondary),
+                ]),
+              ),
+              const SizedBox(height: 12),
+
+              // Outcome callout
+              if (widget.willComplete && widget.overpayPreview > 0)
+                _infoBanner(Icons.verified_rounded, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "Order will be marked complete immediately. ${_fmt(widget.overpayPreview)} refunded to your wallet.")
+              else if (widget.willComplete)
+                _infoBanner(Icons.verified_rounded, AppColors.primaryGreen, const Color(0xFFE8F5E9),
+                  "Your funds exactly cover ${newProduct.name} — order will be marked complete.")
+              else
+                _infoBanner(Icons.info_outline_rounded, const Color(0xFFF57C00), const Color(0xFFFFF3E0),
+                  "${_fmt(widget.remaining)} left to pay. Continue your ${order.paymentFrequency.toLowerCase()} contributions — no new plan needed."),
+
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: () => setState(() => _showPin = true),
+                style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 52)),
+                child: Text(lang.continueToPIN),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoBanner(IconData icon, Color iconColor, Color bgColor, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: iconColor.withOpacity(0.3)),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 16, color: iconColor),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: iconColor))),
+      ]),
+    );
+  }
+
+  Widget _summaryRow(IconData icon, String label, String value, Color valueColor) {
+    return Row(children: [
+      Icon(icon, size: 15, color: AppColors.primaryGreen),
+      const SizedBox(width: 8),
+      Expanded(child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))),
+      Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: valueColor)),
+    ]);
+  }
+}
+
+class _HistoryDeliverySheet extends StatefulWidget {
+  final ConfirmedOrder order;
+  final VoidCallback? onDeliveryConfirmed;
+  const _HistoryDeliverySheet({required this.order, this.onDeliveryConfirmed});
+
+  @override
+  State<_HistoryDeliverySheet> createState() => _HistoryDeliverySheetState();
+}
+
+class _HistoryDeliverySheetState extends State<_HistoryDeliverySheet> {
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _neighbourhoodCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _pinCtrl = TextEditingController();
+  final _professionCtrl = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+
+  // ID card photos (optional) — stored as mock file paths for demo
+  String? _idFrontPhoto;
+  String? _idBackPhoto;
+
+  TimeOfDay? _deliveryTime;
+
+  // 'form' | 'pin' | 'receipt'
+  String _step = 'form';
+  String? _pinError;
+
+  static const _validPin = '1234';
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose(); _phoneCtrl.dispose();
+    _neighbourhoodCtrl.dispose(); _cityCtrl.dispose();
+    _pinCtrl.dispose(); _professionCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _allFilled =>
+      _nameCtrl.text.trim().isNotEmpty &&
+      _phoneCtrl.text.trim().isNotEmpty &&
+      _neighbourhoodCtrl.text.trim().isNotEmpty &&
+      _cityCtrl.text.trim().isNotEmpty &&
+      _professionCtrl.text.trim().isNotEmpty &&
+      _deliveryTime != null;
+
+  void _submitForm() {
+    final lang = LanguageProvider.of(context);
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_deliveryTime == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(lang.pleaseSelectDeliveryTime), backgroundColor: AppColors.warning),
+      );
+      return;
+    }
+    setState(() => _step = 'pin');
+  }
+
+  void _confirmPin() {
+    if (_pinCtrl.text == _validPin) {
+      // Do NOT remove the order — delivery requested keeps it in history
+      widget.onDeliveryConfirmed?.call();
+      setState(() => _step = 'receipt');
+      // Notify user that delivery details have been received
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              content: Row(
+                children: const [
+                  Icon(Icons.check_circle_rounded, color: Colors.white, size: 22),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Delivery request received!',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white, fontSize: 14),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Your details have been received. You will receive your product shortly.',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+      });
+    } else {
+      setState(() => _pinError = 'Incorrect PIN. Please try again.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Container(
+      padding: EdgeInsets.fromLTRB(24, 20, 24, bottom + 32),
+      decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      child: SingleChildScrollView(
+        child: _step == 'receipt'
+            ? _HistoryReceiptView(
+                order: widget.order,
+                name: _nameCtrl.text.trim(),
+                phone: _phoneCtrl.text.trim(),
+                profession: _professionCtrl.text.trim(),
+                idFrontPhoto: _idFrontPhoto,
+                idBackPhoto: _idBackPhoto,
+                neighbourhood: _neighbourhoodCtrl.text.trim(),
+                city: _cityCtrl.text.trim(),
+                deliveryTime: _deliveryTime,
+              )
+            : _step == 'pin'
+                ? _HistoryDeliveryPinStep(
+                    pinCtrl: _pinCtrl,
+                    pinError: _pinError,
+                    name: _nameCtrl.text.trim(),
+                    phone: _phoneCtrl.text.trim(),
+                    productName: widget.order.product.name,
+                    onConfirm: _confirmPin,
+                    onBack: () => setState(() { _step = 'form'; _pinError = null; _pinCtrl.clear(); }),
+                    onChanged: (_) { if (_pinError != null) setState(() => _pinError = null); },
+                  )
+                : _HistoryDeliveryForm(
+                    formKey: _formKey,
+                    nameCtrl: _nameCtrl,
+                    phoneCtrl: _phoneCtrl,
+                    professionCtrl: _professionCtrl,
+                    idFrontPhoto: _idFrontPhoto,
+                    idBackPhoto: _idBackPhoto,
+                    onIdFrontCapture: () => setState(() => _idFrontPhoto = 'front_captured'),
+                    onIdBackCapture: () => setState(() => _idBackPhoto = 'back_captured'),
+                    neighbourhoodCtrl: _neighbourhoodCtrl,
+                    cityCtrl: _cityCtrl,
+                    deliveryTime: _deliveryTime,
+                    allFilled: _allFilled,
+                    onFieldChanged: () => setState(() {}),
+                    onDeliveryTimePick: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: _deliveryTime ?? TimeOfDay.now(),
+                        builder: (c, child) => Theme(
+                          data: Theme.of(c).copyWith(
+                            colorScheme: const ColorScheme.light(
+                              primary: AppColors.primaryGreen,
+                              onPrimary: Colors.white,
+                              surface: Colors.white,
+                            ),
+                          ),
+                          child: child!,
+                        ),
+                      );
+                      if (picked != null) setState(() => _deliveryTime = picked);
+                    },
+                    onSubmit: _submitForm,
+                  ),
+      ),
+    );
+  }
+}
+
+// ── Delivery form ──────────────────────────────────────────────────────────
+class _HistoryDeliveryForm extends StatelessWidget {
+  final GlobalKey<FormState> formKey;
+  final TextEditingController nameCtrl, phoneCtrl, professionCtrl, neighbourhoodCtrl, cityCtrl;
+  final String? idFrontPhoto;
+  final String? idBackPhoto;
+  final VoidCallback onIdFrontCapture;
+  final VoidCallback onIdBackCapture;
+  final TimeOfDay? deliveryTime;
+  final bool allFilled;
+  final VoidCallback onFieldChanged, onSubmit;
+  final VoidCallback onDeliveryTimePick;
+
+  const _HistoryDeliveryForm({
+    required this.formKey,
+    required this.nameCtrl,
+    required this.phoneCtrl,
+    required this.professionCtrl,
+    required this.idFrontPhoto,
+    required this.idBackPhoto,
+    required this.onIdFrontCapture,
+    required this.onIdBackCapture,
+    required this.neighbourhoodCtrl,
+    required this.cityCtrl,
+    required this.deliveryTime,
+    required this.allFilled,
+    required this.onFieldChanged,
+    required this.onDeliveryTimePick,
+    required this.onSubmit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    return Form(
+      key: formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.withOpacity(0.3), borderRadius: BorderRadius.circular(2)))),
+          const SizedBox(height: 20),
+          Row(children: [
+            Container(
+              width: 42, height: 42,
+              decoration: BoxDecoration(color: AppColors.primaryGreen.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.local_shipping_outlined, color: AppColors.primaryGreen, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Text(lang.deliveryInformation, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+          ]),
+          const SizedBox(height: 6),
+          const Padding(
+            padding: EdgeInsets.only(left: 54),
+            child: Text('Confirm your identity and delivery details.', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+          ),
+          const SizedBox(height: 22),
+
+          // Full Name
+          _fieldLabel('FULL NAME'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: nameCtrl,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => onFieldChanged(),
+            decoration: const InputDecoration(labelText: 'Full name', hintText: 'e.g. Jean-Paul Mbarga', prefixIcon: Icon(Icons.person_outline_rounded)),
+            validator: (v) => v == null || v.trim().isEmpty ? 'Name is required' : null,
+          ),
+          const SizedBox(height: 14),
+
+          // Phone Number
+          _fieldLabel('PHONE NUMBER'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: phoneCtrl,
+            keyboardType: TextInputType.phone,
+            onChanged: (_) => onFieldChanged(),
+            decoration: const InputDecoration(
+              labelText: 'Phone number',
+              hintText: 'e.g. +237 6XX XXX XXX',
+              prefixIcon: Icon(Icons.phone_outlined),
+            ),
+            validator: (v) => v == null || v.trim().isEmpty ? 'Phone number is required' : null,
+          ),
+          const SizedBox(height: 14),
+
+          // Profession
+          _fieldLabel('PROFESSION'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: professionCtrl,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => onFieldChanged(),
+            decoration: const InputDecoration(
+              labelText: 'Your profession',
+              hintText: 'e.g. Engineer, Teacher, Trader…',
+              prefixIcon: Icon(Icons.work_outline_rounded),
+            ),
+            validator: (v) => v == null || v.trim().isEmpty ? 'Profession is required' : null,
+          ),
+          const SizedBox(height: 18),
+
+          // ID Card Photos (optional)
+          Row(children: [
+            const Icon(Icons.badge_outlined, size: 16, color: AppColors.primaryGreen),
+            const SizedBox(width: 6),
+            const Text('ID CARD PHOTOS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textMuted, letterSpacing: 1)),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.primaryGreen.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Text('OPTIONAL', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: AppColors.primaryGreen, letterSpacing: 0.5)),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          const Text(
+            'Attach a photo of your national ID card (front and back). This helps us verify your identity faster.',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: onIdFrontCapture,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  height: 100,
+                  decoration: BoxDecoration(
+                    color: idFrontPhoto != null
+                        ? AppColors.primaryGreen.withOpacity(0.08)
+                        : AppColors.offWhite,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: idFrontPhoto != null ? AppColors.primaryGreen : const Color(0xFFD0E8E5),
+                      width: idFrontPhoto != null ? 2 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        idFrontPhoto != null ? Icons.check_circle_rounded : Icons.camera_alt_outlined,
+                        color: idFrontPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                        size: 28,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        idFrontPhoto != null ? 'Front captured ✓' : 'Tap to capture\nFRONT side',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: idFrontPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: onIdBackCapture,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  height: 100,
+                  decoration: BoxDecoration(
+                    color: idBackPhoto != null
+                        ? AppColors.primaryGreen.withOpacity(0.08)
+                        : AppColors.offWhite,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: idBackPhoto != null ? AppColors.primaryGreen : const Color(0xFFD0E8E5),
+                      width: idBackPhoto != null ? 2 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        idBackPhoto != null ? Icons.check_circle_rounded : Icons.camera_alt_outlined,
+                        color: idBackPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                        size: 28,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        idBackPhoto != null ? 'Back captured ✓' : 'Tap to capture\nBACK side',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: idBackPhoto != null ? AppColors.primaryGreen : AppColors.textMuted,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 14),
+
+          // Neighbourhood
+          _fieldLabel('NEIGHBOURHOOD'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: neighbourhoodCtrl,
+            onChanged: (_) => onFieldChanged(),
+            decoration: const InputDecoration(labelText: 'Neighbourhood', hintText: 'e.g. Bastos, Nlongkak…', prefixIcon: Icon(Icons.location_city_outlined)),
+            validator: (v) => v == null || v.trim().isEmpty ? 'Neighbourhood is required' : null,
+          ),
+          const SizedBox(height: 14),
+
+          // City
+          _fieldLabel('CITY'),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: cityCtrl,
+            onChanged: (_) => onFieldChanged(),
+            decoration: const InputDecoration(labelText: 'City', hintText: 'e.g. Yaoundé, Douala…', prefixIcon: Icon(Icons.location_on_outlined)),
+            validator: (v) => v == null || v.trim().isEmpty ? 'City is required' : null,
+          ),
+          const SizedBox(height: 14),
+
+          // Delivery Time
+          _fieldLabel('DELIVERY TIME'),
+          const SizedBox(height: 6),
+          GestureDetector(
+            onTap: onDeliveryTimePick,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 15),
+              decoration: BoxDecoration(
+                color: AppColors.offWhite,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: deliveryTime != null ? AppColors.primaryGreen : const Color(0xFFD0E8E5),
+                  width: deliveryTime != null ? 2 : 1,
+                ),
+              ),
+              child: Row(children: [
+                const Icon(Icons.access_time_rounded, color: AppColors.primaryGreen, size: 20),
+                const SizedBox(width: 12),
+                Expanded(child: Text(
+                  deliveryTime != null ? 'Delivery at ${deliveryTime!.format(context)}' : 'Select delivery time',
+                  style: TextStyle(fontSize: 14, color: deliveryTime != null ? AppColors.textPrimary : AppColors.textMuted),
+                )),
+                Icon(Icons.keyboard_arrow_down_rounded, color: deliveryTime != null ? AppColors.primaryGreen : AppColors.textMuted),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          ElevatedButton.icon(
+            onPressed: allFilled ? onSubmit : null,
+            icon: const Icon(Icons.lock_outline_rounded, size: 18),
+            label: Text(lang.continueToPIN),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fieldLabel(String text) => Text(text,
+    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textMuted, letterSpacing: 1));
+}
+
+// ── Delivery PIN step ──────────────────────────────────────────────────────
+class _HistoryDeliveryPinStep extends StatelessWidget {
+  final TextEditingController pinCtrl;
+  final String? pinError;
+  final String name, phone, productName;
+  final VoidCallback onConfirm, onBack;
+  final ValueChanged<String> onChanged;
+
+  const _HistoryDeliveryPinStep({
+    required this.pinCtrl,
+    required this.pinError,
+    required this.name,
+    required this.phone,
+    required this.productName,
+    required this.onConfirm,
+    required this.onBack,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Center(child: Container(width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.withOpacity(0.3), borderRadius: BorderRadius.circular(2)))),
+        const SizedBox(height: 20),
+        Text(lang.confirmDeliveryBtn, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+        const SizedBox(height: 6),
+        Text(lang.confirmDeliveryPINDesc, style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4)),
+        const SizedBox(height: 20),
+
+        // Summary tile
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.offWhite, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.divider)),
+          child: Column(children: [
+            _summaryRow(Icons.person_outline_rounded, 'Recipient', name),
+            const SizedBox(height: 8),
+            _summaryRow(Icons.phone_outlined, 'Phone', phone),
+            const SizedBox(height: 8),
+            _summaryRow(Icons.inventory_2_outlined, 'Product', productName),
+          ]),
+        ),
+        const SizedBox(height: 20),
+
+        TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 4,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: '4-digit PIN',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            counterText: '',
+            errorText: pinError,
+          ),
+          onChanged: onChanged,
+        ),
+        const SizedBox(height: 6),
+        Text(lang.demoPIN, style: TextStyle(fontSize: 11, color: AppColors.textMuted, fontStyle: FontStyle.italic)),
+        const SizedBox(height: 20),
+
+        Row(children: [
+          Expanded(child: OutlinedButton(
+            onPressed: onBack,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 50),
+              side: const BorderSide(color: AppColors.divider),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            child: Text(lang.back, style: TextStyle(color: AppColors.textSecondary)),
+          )),
+          const SizedBox(width: 12),
+          Expanded(child: ElevatedButton(
+            onPressed: onConfirm,
+            style: ElevatedButton.styleFrom(minimumSize: const Size(0, 50)),
+            child: Text(lang.confirmDeliveryBtn),
+          )),
+        ]),
+      ],
+    );
+  }
+
+  Widget _summaryRow(IconData icon, String label, String value) {
+    return Row(children: [
+      Icon(icon, size: 16, color: AppColors.primaryGreen),
+      const SizedBox(width: 10),
+      Text('$label: ', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+      Expanded(child: Text(value, textAlign: TextAlign.end,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary))),
+    ]);
+  }
+}
+
+// ── Receipt view ───────────────────────────────────────────────────────────
+class _HistoryReceiptView extends StatelessWidget {
+  final ConfirmedOrder order;
+  final String name, phone, profession, neighbourhood, city;
+  final String? idFrontPhoto;
+  final String? idBackPhoto;
+  final TimeOfDay? deliveryTime;
+
+  const _HistoryReceiptView({required this.order, required this.name, required this.phone, required this.profession, required this.idFrontPhoto, required this.idBackPhoto, required this.neighbourhood, required this.city, required this.deliveryTime});
+
+  String _fmt(int v) {
+    final k = v ~/ 1000;
+    final r = (v % 1000).toString().padLeft(3, '0');
+    return '$k,$r FCFA';
+  }
+
+  String get _receiptId {
+    final rand = Random(order.orderNumber.hashCode);
+    return 'RCP-${rand.nextInt(900000) + 100000}';
+  }
+
+  String _monthName(int m) => ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m - 1];
+
+  String get _today {
+    final d = DateTime.now();
+    return '${d.day} ${_monthName(d.month)} ${d.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    final totalPaid = order.totalAmountPaid;
+    final grandTotal = order.basePrice + order.fee;
+    final remaining = grandTotal - totalPaid;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.withOpacity(0.3), borderRadius: BorderRadius.circular(2)))),
+        const SizedBox(height: 20),
+
+        // ── Delivery confirmation banner ──────────────────────────────────
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          margin: const EdgeInsets.only(bottom: 20),
+          decoration: BoxDecoration(
+            color: AppColors.primaryGreen.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.primaryGreen.withOpacity(0.3)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryGreen.withOpacity(0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.local_shipping_rounded, color: AppColors.primaryGreen, size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your details have been received!',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.primaryGreen),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Thank you! Your delivery request is confirmed. You will receive your product shortly.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        Row(children: [
+          Container(width: 44, height: 44,
+              decoration: BoxDecoration(color: AppColors.primaryGreen.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.receipt_long_rounded, color: AppColors.primaryGreen, size: 24)),
+          const SizedBox(width: 14),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(lang.deliveryReceipt, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+            Text(_receiptId, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          ]),
+        ]),
+        const SizedBox(height: 20),
+
+        Container(
+          decoration: BoxDecoration(color: AppColors.offWhite, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.divider)),
+          child: Column(children: [
+            _section('CUSTOMER DETAILS', [
+              _rRow('Full Name', name),
+              _rRow('Phone', phone),
+              _rRow('Profession', profession),
+              _rRow('ID Front', idFrontPhoto != null ? '✓ Photo captured' : 'Not provided'),
+              _rRow('ID Back', idBackPhoto != null ? '✓ Photo captured' : 'Not provided'),
+              _rRow('Neighbourhood', neighbourhood),
+              _rRow('City', city),
+              _rRow('Delivery Time', deliveryTime != null ? deliveryTime!.format(context) : '—'),
+            ]),
+            const Divider(height: 1, color: AppColors.divider),
+            _section('ORDER DETAILS', [
+              _rRow('Order #', order.orderNumber),
+              _rRow('Product', order.product.name),
+              _rRow('Category', order.product.category),
+              _rRow('Request Date', _today),
+            ]),
+            const Divider(height: 1, color: AppColors.divider),
+            _section('PRICING BREAKDOWN', [
+              _rRow('Base Price', _fmt(order.basePrice)),
+              _rRow('Service Fee', _fmt(order.fee)),
+              _rRow('Payment Plan', order.planDurationLabel),
+              _rRow('Frequency', order.paymentFrequency),
+              _rRow('Contributions Made', '${order.paidInstallments.length}/${order.totalInstallments}'),
+              _rRow('Accumulated Funds', _fmt(order.accumulatedFunds)),
+              if (remaining > 0) _rRow('Remaining', _fmt(remaining)),
+            ]),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: AppColors.primaryGreen.withOpacity(0.08),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              ),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text(lang.totalOrderValue, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary, letterSpacing: 0.5)),
+                Text(_fmt(grandTotal), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.primaryGreen)),
+              ]),
+            ),
+          ]),
+        ),
+
+        const SizedBox(height: 20),
+        ElevatedButton.icon(
+          onPressed: () {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              backgroundColor: AppColors.primaryGreen,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              content: Row(children: [
+                Icon(Icons.download_done_rounded, color: Colors.white, size: 20),
+                SizedBox(width: 10),
+                Text(lang.receiptDownloaded, style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
+              ]),
+            ));
+          },
+          icon: const Icon(Icons.download_rounded, size: 20),
+          label: Text(lang.downloadReceipt),
+        ),
+        const SizedBox(height: 10),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(lang.close, style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
+        ),
+      ],
+    );
+  }
+
+  Widget _section(String title, List<Widget> rows) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textMuted, letterSpacing: 1)),
+        const SizedBox(height: 10),
+        ...rows,
+      ]),
+    );
+  }
+
+  Widget _rRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: 130, child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textMuted))),
+        Expanded(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary))),
+      ]),
+    );
+  }
+}
+
+// ── WatSim Transfer Sheet ────────────────────────────────────────────────────
+class _WatSimTransferSheet extends StatefulWidget {
+  final ConfirmedOrder sourceOrder;
+  final VoidCallback onTransferred;
+
+  const _WatSimTransferSheet({
+    required this.sourceOrder,
+    required this.onTransferred,
+  });
+
+  @override
+  State<_WatSimTransferSheet> createState() => _WatSimTransferSheetState();
+}
+
+class _WatSimTransferSheetState extends State<_WatSimTransferSheet> {
+  // Demo whitelist – phone numbers with a verified WatSim account
+  static const _verifiedNumbers = {
+    '655000001', '655000002', '677000001',
+    '699000001', '620000001', '690000001',
+  };
+  static const _validPin = '1234';
+
+  // 0 = phone entry  |  1 = PIN confirm  |  2 = success
+  int _step = 0;
+
+  final _phoneCtrl = TextEditingController();
+  final _pinCtrl   = TextEditingController();
+  String? _phoneError;
+  String? _pinError;
+  bool _unverified = false;
+
+  int get _accumulated => widget.sourceOrder.totalAmountPaid;
+  int get _deduction   => (_accumulated * 0.20).round();
+  int get _netAmount   => _accumulated - _deduction;
+
+  String _fmt(int v) =>
+      '${v ~/ 1000},${(v % 1000).toString().padLeft(3, '0')} FCFA';
+
+  @override
+  void dispose() {
+    _phoneCtrl.dispose();
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  void _confirmTransfer() {
+    if (_pinCtrl.text != _validPin) {
+      setState(() => _pinError = 'Incorrect PIN. Please try again.');
+      return;
+    }
+    // Record outgoing transfer (deduct from wallet)
+    WalletState.instance.deduct(
+      _accumulated,
+      reason: 'Transfer to ${_phoneCtrl.text.trim()}',
+      type: TxType.transfer,
+      tag: 'SENT',
+    );
+    // Remove this order
+    OrderState.instance.removeOrder(widget.sourceOrder.orderNumber);
+    // Fire notification
+    NotificationState.instance.onProductTransferApplied(
+      fromProduct: widget.sourceOrder.product.name,
+      toProduct: _phoneCtrl.text.trim(),
+      transferred: _netAmount,
+      completed: false,
+    );
+    setState(() => _step = 2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+
+    // ── drag handle ──────────────────────────────────────────────────────────
+    final handle = Center(
+      child: Container(
+        width: 40, height: 4,
+        decoration: BoxDecoration(
+          color: const Color(0xFFD0D0D0),
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+
+    // ── funds breakdown card ─────────────────────────────────────────────────
+    Widget fundsCard() => Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF607D8B).withOpacity(0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF607D8B).withOpacity(0.20)),
+      ),
+      child: Column(children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(lang.accumulatedFundsLabel,
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                  fontWeight: FontWeight.w600)),
+          Text(_fmt(_accumulated),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                  color: Color(0xFF607D8B))),
+        ]),
+        const SizedBox(height: 8),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(lang.serviceFee20,
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                  fontWeight: FontWeight.w600)),
+          Text('− ${_fmt(_deduction)}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                  color: Color(0xFFE53935))),
+        ]),
+        const Divider(height: 16),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text(lang.recipientReceives,
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                  fontWeight: FontWeight.w600)),
+          Text(_fmt(_netAmount),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
+                  color: AppColors.primaryGreen)),
+        ]),
+      ]),
+    );
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // STEP 0 – phone number entry
+    // ═══════════════════════════════════════════════════════════════════════
+    Widget buildPhoneStep() => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        handle,
+        const SizedBox(height: 20),
+
+        Row(children: [
+          Container(
+            width: 44, height: 44,
+            decoration: BoxDecoration(
+              color: const Color(0xFF607D8B).withOpacity(0.10),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.phone_android_rounded,
+                color: Color(0xFF607D8B), size: 22),
+          ),
+          const SizedBox(width: 14),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(lang.transferToWatsim,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary)),
+              SizedBox(height: 2),
+              Text(lang.sendAccumulatedFunds,
+                  style: TextStyle(fontSize: 12,
+                      color: AppColors.textSecondary)),
+            ],
+          )),
+        ]),
+        const SizedBox(height: 18),
+
+        fundsCard(),
+        const SizedBox(height: 18),
+
+        if (_accumulated == 0)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF3E0),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFFB74D)),
+            ),
+            child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.info_outline_rounded, color: Color(0xFFF57C00), size: 20),
+              SizedBox(width: 10),
+              Expanded(child: Text(
+                'No payments made yet. Make at least one instalment before transferring.',
+                style: TextStyle(fontSize: 13, color: Color(0xFFF57C00), height: 1.4),
+              )),
+            ]),
+          )
+        else ...[
+          TextField(
+            controller: _phoneCtrl,
+            keyboardType: TextInputType.phone,
+            maxLength: 15,
+            decoration: InputDecoration(
+              labelText: 'Recipient phone number',
+              hintText: 'e.g. 655000001',
+              prefixIcon: const Icon(Icons.phone_outlined),
+              counterText: '',
+              errorText: _phoneError,
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12)),
+            ),
+            onChanged: (_) {
+              if (_phoneError != null || _unverified) {
+                setState(() { _phoneError = null; _unverified = false; });
+              }
+            },
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Demo verified numbers: 655000001 · 677000001 · 699000001',
+            style: TextStyle(fontSize: 11, color: AppColors.textMuted,
+                fontStyle: FontStyle.italic),
+          ),
+
+          if (_unverified) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEBEE),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFEF9A9A)),
+              ),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.warning_amber_rounded,
+                    color: Color(0xFFE53935), size: 22),
+                SizedBox(width: 10),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(lang.noWatsimAccount,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                            color: Color(0xFFB71C1C))),
+                    SizedBox(height: 4),
+                    Text(
+                      'This number does not have a verified WatSim account. '
+                      'Check the number or ask the recipient to register on WatSim.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFFE53935),
+                          height: 1.4),
+                    ),
+                  ],
+                )),
+              ]),
+            ),
+          ],
+
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+              label: Text(lang.continueLabel2),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF607D8B),
+                minimumSize: const Size(double.infinity, 52),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: () {
+                final phone = _phoneCtrl.text
+                    .trim()
+                    .replaceAll(RegExp(r'[\s\-]'), '');
+                if (phone.isEmpty) {
+                  setState(() => _phoneError = 'Please enter a phone number.');
+                  return;
+                }
+                if (phone.length < 8) {
+                  setState(() => _phoneError = 'Enter a valid phone number.');
+                  return;
+                }
+                if (!_verifiedNumbers.contains(phone)) {
+                  setState(() { _phoneError = null; _unverified = true; });
+                  return;
+                }
+                setState(() { _unverified = false; _phoneError = null; _step = 1; });
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // STEP 1 – PIN confirmation
+    // ═══════════════════════════════════════════════════════════════════════
+    Widget buildPinStep() => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        handle,
+        const SizedBox(height: 20),
+
+        Text(lang.confirmTransfer,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary)),
+        const SizedBox(height: 6),
+        Text(
+          'Enter your 4-digit PIN to send ${_fmt(_netAmount)} '
+          'to ${_phoneCtrl.text.trim()}.',
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary,
+              height: 1.4),
+        ),
+        const SizedBox(height: 20),
+
+        // Summary card
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.offWhite,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.divider),
+          ),
+          child: Column(children: [
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(lang.fromLabel,
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                      fontWeight: FontWeight.w600)),
+              Text(widget.sourceOrder.product.name,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary)),
+            ]),
+            const SizedBox(height: 8),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(lang.toWatsim,
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                      fontWeight: FontWeight.w600)),
+              Text(_phoneCtrl.text.trim(),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary)),
+            ]),
+            const Divider(height: 16),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(lang.grossAmount,
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                      fontWeight: FontWeight.w600)),
+              Text(_fmt(_accumulated),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary)),
+            ]),
+            const SizedBox(height: 6),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(lang.serviceFee20,
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                      fontWeight: FontWeight.w600)),
+              Text('− ${_fmt(_deduction)}',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                      color: Color(0xFFE53935))),
+            ]),
+            const Divider(height: 12),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(lang.recipientReceives,
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted,
+                      fontWeight: FontWeight.w600)),
+              Text(_fmt(_netAmount),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
+                      color: AppColors.primaryGreen)),
+            ]),
+          ]),
+        ),
+        const SizedBox(height: 20),
+
+        TextField(
+          controller: _pinCtrl,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 4,
+          decoration: InputDecoration(
+            labelText: '4-digit PIN',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            counterText: '',
+            errorText: _pinError,
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12)),
+          ),
+          onChanged: (_) {
+            if (_pinError != null) setState(() => _pinError = null);
+          },
+        ),
+        const SizedBox(height: 6),
+        Text(lang.demoPIN,
+            style: const TextStyle(fontSize: 11, color: AppColors.textMuted,
+                fontStyle: FontStyle.italic)),
+        const SizedBox(height: 20),
+
+        Row(children: [
+          Expanded(child: OutlinedButton(
+            onPressed: () => setState(() {
+              _step = 0;
+              _pinCtrl.clear();
+              _pinError = null;
+            }),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 50),
+              side: const BorderSide(color: AppColors.divider),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+            ),
+            child: Text(lang.back,
+                style: const TextStyle(color: AppColors.textSecondary)),
+          )),
+          const SizedBox(width: 12),
+          Expanded(child: ElevatedButton(
+            onPressed: _confirmTransfer,
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(0, 50),
+              backgroundColor: const Color(0xFF607D8B),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+            ),
+            child: Text(lang.confirmTransfer),
+          )),
+        ]),
+      ],
+    );
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // STEP 2 – success
+    // ═══════════════════════════════════════════════════════════════════════
+    Widget buildSuccessStep() => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        handle,
+        const SizedBox(height: 24),
+        Container(
+          width: 80, height: 80,
+          decoration: BoxDecoration(
+            color: AppColors.primaryGreen.withOpacity(0.10),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(Icons.check_circle_rounded,
+              size: 44, color: AppColors.primaryGreen),
+        ),
+        const SizedBox(height: 16),
+        Text(lang.transferSuccessful,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary)),
+        const SizedBox(height: 8),
+        Text(
+          '${_fmt(_netAmount)} has been sent to\n'
+          '${_phoneCtrl.text.trim()}\'s WatSim wallet.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: AppColors.textSecondary,
+              height: 1.5),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E0),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFFFB74D)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.info_outline_rounded,
+                color: Color(0xFFF57C00), size: 18),
+            const SizedBox(width: 10),
+            Flexible(child: Text(
+              '20% service fee of ${_fmt(_deduction)} was deducted '
+              'from your accumulated funds.',
+              style: const TextStyle(fontSize: 12, color: Color(0xFFF57C00),
+                  height: 1.4),
+            )),
+          ]),
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);   // close sheet
+              widget.onTransferred();  // pop detail screen
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryGreen,
+              minimumSize: const Size(double.infinity, 52),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+            ),
+            child: Text(lang.done),
+          ),
+        ),
+      ],
+    );
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+          24, 20, 24, MediaQuery.of(context).viewInsets.bottom + 32),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SingleChildScrollView(
+        child: _step == 0
+            ? buildPhoneStep()
+            : _step == 1
+                ? buildPinStep()
+                : buildSuccessStep(),
+      ),
+    );
+  }
+}
+
+// ── Withdraw sheet ─────────────────────────────────────────────────────────
+class _WithdrawSheet extends StatefulWidget {
+  final ConfirmedOrder order;
+  final VoidCallback onWithdrawn;
+
+  const _WithdrawSheet({required this.order, required this.onWithdrawn});
+
+  @override
+  State<_WithdrawSheet> createState() => _WithdrawSheetState();
+}
+
+class _WithdrawSheetState extends State<_WithdrawSheet> {
+  bool _showPin = false;
+  bool _done = false;
+  final _pinCtrl = TextEditingController();
+  String? _pinError;
+
+  static const _validPin = '1234';
+  static const double _chargeRate = 0.30;
+
+  int get _accumulated => widget.order.totalAmountPaid;
+
+  int get _charge => (_accumulated * _chargeRate).round();
+  int get _netAmount => _accumulated - _charge;
+
+  String _fmt(int v) {
+    final k = v ~/ 1000;
+    final r = (v % 1000).toString().padLeft(3, '0');
+    return '$k,$r FCFA';
+  }
+
+  void _confirm() {
+    if (_pinCtrl.text != _validPin) {
+      setState(() => _pinError = 'Incorrect PIN. Please try again.');
+      return;
+    }
+    WalletState.instance.topUp(_netAmount,
+        operator: 'Withdrawal from ${widget.order.product.name}');
+    NotificationState.instance.addGenericNotification(
+      'Withdrawal Processed',
+      '${_fmt(_netAmount)} credited to your wallet after 30% charge (${_fmt(_charge)}) on ${widget.order.product.name}.',
+    );
+    // Remove the order from the order screen after successful withdrawal
+    OrderState.instance.removeOrder(widget.order.orderNumber);
+    setState(() => _done = true);
+  }
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Container(
+      padding: EdgeInsets.fromLTRB(24, 20, 24, bottom + 32),
+      decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+                child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: Colors.grey.withOpacity(0.3),
+                        borderRadius: BorderRadius.circular(2)))),
+            const SizedBox(height: 20),
+
+            if (_done) ...[
+              Center(
+                child: Column(children: [
+                  Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                          color: const Color(0xFFF57C00).withOpacity(0.1),
+                          shape: BoxShape.circle),
+                      child: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                          size: 36,
+                          color: const Color(0xFFF57C00))),
+                  const SizedBox(height: 16),
+                  Text(lang.withdrawalSuccessful,
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary)),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${_fmt(_netAmount)} has been added to your wallet.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textSecondary,
+                        height: 1.5),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('${lang.newBalanceLabel}: ${WalletState.instance.balanceFormatted}',
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primaryGreen)),
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: widget.onWithdrawn,
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFF57C00)),
+                    child: Text(lang.done),
+                  ),
+                ]),
+              ),
+            ] else if (_showPin) ...[
+              Text(lang.confirmWithdrawal,
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary)),
+              const SizedBox(height: 6),
+              const Text(
+                  'Enter your 4-digit PIN to confirm the withdrawal.',
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                      height: 1.4)),
+              const SizedBox(height: 20),
+
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                    color: AppColors.offWhite,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.divider)),
+                child: Column(children: [
+                  _summaryRow('Accumulated', _fmt(_accumulated),
+                      color: AppColors.textPrimary),
+                  const SizedBox(height: 8),
+                  _summaryRow('30% Charge', '- ${_fmt(_charge)}',
+                      color: const Color(0xFFF57C00)),
+                  const Divider(height: 16),
+                  _summaryRow('You Receive', _fmt(_netAmount),
+                      color: AppColors.primaryGreen, bold: true),
+                ]),
+              ),
+              const SizedBox(height: 20),
+
+              TextField(
+                controller: _pinCtrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 4,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                    labelText: '4-digit PIN',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    counterText: '',
+                    errorText: _pinError),
+                onChanged: (_) {
+                  if (_pinError != null) setState(() => _pinError = null);
+                },
+              ),
+              const SizedBox(height: 6),
+              Text(lang.demoPIN,
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textMuted,
+                      fontStyle: FontStyle.italic)),
+              const SizedBox(height: 20),
+
+              Row(children: [
+                Expanded(
+                    child: OutlinedButton(
+                  onPressed: () => setState(() {
+                    _showPin = false;
+                    _pinCtrl.clear();
+                    _pinError = null;
+                  }),
+                  style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                      side: const BorderSide(color: AppColors.divider),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14))),
+                  child: Text(lang.back,
+                      style: TextStyle(color: AppColors.textSecondary)),
+                )),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: ElevatedButton(
+                  onPressed: _confirm,
+                  style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                      backgroundColor: const Color(0xFFF57C00)),
+                  child: Text(lang.confirmWithdrawal),
+                )),
+              ]),
+            ] else ...[
+              Text(lang.withdrawFunds,
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary)),
+              const SizedBox(height: 6),
+              const Text(
+                  'Withdraw the money accumulated on this product. A 30% processing charge applies.',
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                      height: 1.4)),
+              const SizedBox(height: 20),
+
+              // Warning banner
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                    color: const Color(0xFFFFF3E0),
+                    borderRadius: BorderRadius.circular(12),
+                    border:
+                        Border.all(color: const Color(0xFFFFB74D))),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      color: Color(0xFFF57C00), size: 20),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                      child: Text(
+                    '30% of accumulated funds will be deducted as a processing charge.',
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFFF57C00),
+                        height: 1.4),
+                  )),
+                ]),
+              ),
+              const SizedBox(height: 20),
+
+              // Breakdown card
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                    color: AppColors.offWhite,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.divider)),
+                child: Column(children: [
+                  _summaryRow(
+                      'Instalments Paid',
+                      '${widget.order.paidInstallments.length}/${widget.order.totalInstallments}',
+                      color: AppColors.textSecondary),
+                  const SizedBox(height: 10),
+                  _summaryRow('Accumulated Amount', _fmt(_accumulated),
+                      color: AppColors.textPrimary),
+                  const SizedBox(height: 10),
+                  _summaryRow('30% Processing Charge', '− ${_fmt(_charge)}',
+                      color: const Color(0xFFF57C00)),
+                  const Divider(height: 20),
+                  _summaryRow('Amount You Receive', _fmt(_netAmount),
+                      color: AppColors.primaryGreen, bold: true, large: true),
+                ]),
+              ),
+              const SizedBox(height: 24),
+
+              ElevatedButton.icon(
+                onPressed: _accumulated > 0 ? () => setState(() => _showPin = true) : null,
+                icon: const Icon(Icons.lock_outline_rounded, size: 18),
+                label: Text(lang.continueToPIN),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFF57C00)),
+              ),
+              if (_accumulated == 0) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFFFF3E0),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFFB74D))),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Icon(Icons.info_outline_rounded, color: Color(0xFFF57C00), size: 20),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'No payments have been made yet. Make at least one instalment to enable withdrawal.',
+                          style: TextStyle(fontSize: 13, color: Color(0xFFF57C00), height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryRow(String label, String value,
+      {Color? color, bool bold = false, bool large = false}) {
+    return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Text(label,
+          style: const TextStyle(
+              fontSize: 13, color: AppColors.textSecondary)),
+      Text(value,
+          style: TextStyle(
+              fontSize: large ? 16 : 13,
+              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+              color: color ?? AppColors.textPrimary)),
+    ]);
+  }
+}
+
+// ── Fully paid banner ──────────────────────────────────────────────────────
+class _FullyPaidBanner extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final lang = LanguageProvider.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.primaryGreen.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primaryGreen.withOpacity(0.3)),
+      ),
+      child: Row(children: [
+        Icon(Icons.check_circle_rounded, color: AppColors.primaryGreen, size: 28),
+        SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(lang.allInstalmentsPaid, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.primaryGreen)),
+          SizedBox(height: 2),
+          Text(lang.orderFullySettled, style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        ])),
+      ]),
+    );
+  }
+}
+
+// ── Delivery Requested banner ──────────────────────────────────────────────

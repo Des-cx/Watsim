@@ -7,7 +7,8 @@ import '../wallet_state.dart';
 
 // ─── Referral Screen ───────────────────────────────────────────────────────
 class ReferralScreen extends StatefulWidget {
-  const ReferralScreen({super.key});
+  final bool isNavTab;
+  const ReferralScreen({super.key, this.isNavTab = false});
 
   @override
   State<ReferralScreen> createState() => _ReferralScreenState();
@@ -194,7 +195,26 @@ class _ReferralScreenState extends State<ReferralScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.offWhite,
-      appBar: WatsimAppBar(title: lang.referrals, showBack: true),
+      appBar: widget.isNavTab
+          ? AppBar(
+              backgroundColor: AppColors.primaryDark,
+              title: const SizedBox(
+                width: 40,
+                height: 40,
+                child: Image(
+                  image: AssetImage('assets/images/logo_green.png'),
+                  fit: BoxFit.contain,
+                ),
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.notifications_outlined,
+                      color: Colors.white),
+                  onPressed: () {},
+                ),
+              ],
+            )
+          : WatsimAppBar(title: lang.referrals, showBack: true),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -481,6 +501,77 @@ class _ReferralScreenState extends State<ReferralScreen> {
                 ),
               ),
             ],
+
+            const SizedBox(height: 24),
+
+            // ── Cashback banner ────────────────────────────────────────
+            GestureDetector(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const RewardsScreen()),
+              ),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [
+                      AppColors.deepTeal,
+                      AppColors.secondaryGreen,
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.15),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            lang.rewardsCashback,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            lang.rewardsAvailable,
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.8),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
             const SizedBox(height: 24),
 

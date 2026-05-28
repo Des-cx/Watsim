@@ -3,11 +3,11 @@
 import 'screens/catalogue_screen.dart';
 
 class ConfirmedOrder {
-  final Product product;
+  Product product;
   final int months;
   final int monthly;
   final int fee;
-  final int basePrice;
+  int basePrice;
   final DateTime confirmedAt;
   final String orderNumber;
 
@@ -17,6 +17,12 @@ class ConfirmedOrder {
   /// When true this order is a demo/seed entry and should NOT count
   /// toward the BNPL credit usage shown on the home/profile screens.
   final bool isDemo;
+
+  /// True once the user has submitted a delivery request (after full contribution).
+  bool deliveryRequested;
+
+  /// True once the product has been physically delivered and confirmed.
+  bool deliveryCompleted;
 
   /// Tracks which installment indices (0-based) have been paid.
   /// Index 0 is always paid at order confirmation (first instalment = immediate).
@@ -43,17 +49,79 @@ class ConfirmedOrder {
     this.paymentFrequency = 'Monthly',
     Set<int>? paidInstallments,
     this.isDemo = false,
+    this.deliveryRequested = false,
+    this.deliveryCompleted = false,
     int initialAccumulatedFunds = 0,
     List<int>? contributionAmounts,
   }) : paidInstallments = paidInstallments ?? {},
        _accumulatedFunds = initialAccumulatedFunds,
        contributionAmounts = contributionAmounts ?? [];
 
-  /// Mark all installment slots as paid (called when accumulated funds reach product price).
+  /// Exchange this order's product for [newProduct] at [newPrice].
+  ///
+  /// Accumulated funds are transferred to the new product as-is.
+  /// Installment slots are reset so progress is recalculated against the new price.
+  /// Payment frequency is preserved — no new BNPL simulation needed.
+  ///
+  /// Returns a record describing the outcome:
+  ///   - overpay : excess funds above newPrice (caller should refund to wallet)
+  ///   - completed: whether the new product is immediately fully paid
+  ({int overpay, bool completed}) exchangeProduct(Product newProduct, int newPrice) {
+    product  = newProduct;
+    basePrice = newPrice;
+
+    // Reset installment slots — they will be re-credited from accumulated funds
+    paidInstallments.clear();
+
+    final int carried = _accumulatedFunds;
+    int overpay  = 0;
+    bool completed = false;
+
+    if (carried >= newPrice) {
+      // New product is already fully covered
+      overpay   = carried - newPrice;
+      completed = true;
+      // Cap accumulated funds at newPrice (excess is refunded separately)
+      _accumulatedFunds = newPrice;
+      // Mark all installment slots as paid
+      for (int i = 0; i < totalInstallments; i++) {
+        paidInstallments.add(i);
+      }
+    } else {
+      // Partially covered — mark as many slots as the carried funds allow
+      int remaining = carried;
+      for (int i = 0; i < totalInstallments; i++) {
+        if (remaining >= perInstallment) {
+          paidInstallments.add(i);
+          remaining -= perInstallment;
+        } else {
+          break;
+        }
+      }
+    }
+
+    OrderState.instance._notify();
+    return (overpay: overpay, completed: completed);
+  }
+
   void markFullyPaid() {
     for (int i = 0; i < totalInstallments; i++) {
       paidInstallments.add(i);
     }
+    OrderState.instance._notify();
+  }
+
+  /// Mark this order as having a delivery requested.
+  void markDeliveryRequested() {
+    deliveryRequested = true;
+    OrderState.instance._notify();
+  }
+
+  /// Mark this order as delivered. The order stays in history but
+  /// is no longer shown in the active order detail view.
+  void markDeliveryCompleted() {
+    deliveryRequested = true;
+    deliveryCompleted = true;
     OrderState.instance._notify();
   }
 
@@ -202,6 +270,18 @@ class ConfirmedOrder {
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
     ];
     return 'Next payment: ${due.day} ${monthNames[due.month - 1]}';
+  }
+
+  /// Human-readable label for the contribution end date.
+  /// e.g. "Ends 15 Jun 2026" or "Completed ✓"
+  String get contributionEndLabel {
+    if (isFullyPaid) return 'Completed ✓';
+    const monthNames = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    final end = installmentDueDate(totalInstallments - 1);
+    return 'Ends ${end.day} ${monthNames[end.month - 1]} ${end.year}';
   }
 }
 

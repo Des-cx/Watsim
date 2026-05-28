@@ -185,7 +185,16 @@ final _products = [
 
 // ─── Catalogue Screen ──────────────────────────────────────────────────────
 class CatalogueScreen extends StatefulWidget {
-  const CatalogueScreen({super.key});
+  const CatalogueScreen({
+    super.key,
+    this.exchangeMode = false,
+    this.exchangeSourceOrder,
+    this.onProductSelectedForExchange,
+  });
+
+  final bool exchangeMode;
+  final ConfirmedOrder? exchangeSourceOrder;
+  final void Function(Product)? onProductSelectedForExchange;
 
   @override
   State<CatalogueScreen> createState() => _CatalogueScreenState();
@@ -297,6 +306,39 @@ class _CatalogueScreenState extends State<CatalogueScreen> {
       ),
       body: Column(
         children: [
+          // ── Exchange mode banner ────────────────────────────────
+          if (widget.exchangeMode)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF1A3A2A), Color(0xFF0D5E3F)],
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.swap_horiz_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Select a product to exchange — your paid amount carries over',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
           // ── Search bar ──────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -408,7 +450,11 @@ class _CatalogueScreenState extends State<CatalogueScreen> {
                       mainAxisSpacing: 12,
                     ),
                     itemCount: results.length,
-                    itemBuilder: (_, i) => _ProductCard(product: results[i]),
+                    itemBuilder: (_, i) => _ProductCard(
+                      product: results[i],
+                      exchangeMode: widget.exchangeMode,
+                      onSelectForExchange: widget.onProductSelectedForExchange,
+                    ),
                   ),
           ),
         ],
@@ -457,7 +503,14 @@ class _EmptySearchState extends StatelessWidget {
 // ─── Product Card ──────────────────────────────────────────────────────────
 class _ProductCard extends StatefulWidget {
   final Product product;
-  const _ProductCard({required this.product});
+  final bool exchangeMode;
+  final void Function(Product)? onSelectForExchange;
+
+  const _ProductCard({
+    required this.product,
+    this.exchangeMode = false,
+    this.onSelectForExchange,
+  });
 
   @override
   State<_ProductCard> createState() => _ProductCardState();
@@ -490,15 +543,28 @@ class _ProductCardState extends State<_ProductCard>
   Widget build(BuildContext context) {
     final product = widget.product;
 
-    return GestureDetector(
-      onTap: () => Navigator.push(
+    final isExchange = widget.exchangeMode;
+
+    void handleTap() {
+      if (isExchange) {
+        widget.onSelectForExchange?.call(product);
+      } else {
+        Navigator.push(
           context,
-          MaterialPageRoute(
-              builder: (_) => ProductDetailScreen(product: product))),
+          MaterialPageRoute(builder: (_) => ProductDetailScreen(product: product)),
+        );
+      }
+    }
+
+    return GestureDetector(
+      onTap: handleTap,
       child: Container(
         decoration: BoxDecoration(
           color: AppColors.white,
           borderRadius: BorderRadius.circular(16),
+          border: isExchange
+              ? Border.all(color: const Color(0xFF0D5E3F).withOpacity(0.35), width: 1.5)
+              : null,
           boxShadow: [
             BoxShadow(
               color: AppColors.primaryDark.withOpacity(0.04),
@@ -544,16 +610,49 @@ class _ProductCardState extends State<_ProductCard>
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis),
                     const Spacer(),
-                    // ── Save Now button (pulsing) ─────────────────
+                    // ── Action button (pulsing in normal mode, solid in exchange) ──
                     Builder(builder: (ctx) {
                       final lang = LanguageProvider.of(ctx);
+                      if (isExchange) {
+                        return GestureDetector(
+                          onTap: handleTap,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF0D5E3F), Color(0xFF1A8A5A)],
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF0D5E3F).withOpacity(0.4),
+                                  blurRadius: 8,
+                                  spreadRadius: 1,
+                                ),
+                              ],
+                            ),
+                            child: const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.swap_horiz_rounded,
+                                    color: Colors.white, size: 13),
+                                SizedBox(width: 4),
+                                Text(
+                                  'SELECT',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
                       return GestureDetector(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ProductDetailScreen(product: product),
-                        ),
-                      ),
+                      onTap: handleTap,
                       child: ScaleTransition(
                         scale: _pulseAnim,
                         child: Container(
@@ -664,14 +763,6 @@ class _ProductImage extends StatelessWidget {
               ),
             ),
           ),
-
-          // BNPL tag
-          const Positioned(
-            top: 10,
-            left: 10,
-            child: BnplTag(),
-          ),
-
 
         ],
       ),
@@ -822,12 +913,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     const SizedBox(height: 20),
                   ],
 
-                  // ── Tags row ────────────────────────────────────
-                  Row(
-                    children: [
-                      const BnplTag(),
-                    ],
-                  ),
                   const SizedBox(height: 12),
                   Text(product.name,
                       style: const TextStyle(
@@ -1076,13 +1161,6 @@ class _ImageGallery extends StatelessWidget {
               ),
             ),
           ),
-
-        // BNPL tag
-        const Positioned(
-          top: 10,
-          left: 10,
-          child: BnplTag(),
-        ),
 
 
       ],
