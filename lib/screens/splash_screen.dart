@@ -429,19 +429,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   List<_OnboardData> _buildPages(LanguageService lang) => [
     _OnboardData(
-      icon: Icons.account_balance_wallet_rounded,
+      imagePath: 'assets/images/onboard_oscar.jpg',
       title: lang.onboard1Title,
       subtitle: lang.onboard1Subtitle,
       color: AppColors.primaryGreen,
     ),
     _OnboardData(
-      icon: Icons.swap_horiz_rounded,
+      imagePath: 'assets/images/onboard_hisense.jpg',
       title: lang.onboard2Title,
       subtitle: lang.onboard2Subtitle,
       color: AppColors.secondaryGreen,
     ),
     _OnboardData(
-      icon: Icons.card_giftcard_rounded,
+      imagePath: 'assets/images/onboard_mwad.jpg',
       title: lang.onboard3Title,
       subtitle: lang.onboard3Subtitle,
       color: AppColors.deepTeal,
@@ -472,16 +472,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       children: [
                         // Illustration card
                         Container(
-                          width: 210,
-                          height: 210,
+                          width: 280,
+                          height: 280,
                           decoration: BoxDecoration(
                             color: Colors.white.withOpacity(0.06),
-                            borderRadius: BorderRadius.circular(32),
+                            borderRadius: BorderRadius.circular(24),
                             border: Border.all(
                                 color: p.color.withOpacity(0.25), width: 1),
                           ),
-                          child: Center(
-                            child: Icon(p.icon, size: 80, color: p.color),
+                          clipBehavior: Clip.antiAlias,
+                          child: Image.asset(
+                            p.imagePath,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Center(
+                              child: Icon(Icons.business_rounded,
+                                  size: 80, color: p.color),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 48),
@@ -536,7 +542,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             duration: const Duration(milliseconds: 350),
                             curve: Curves.easeInOut);
                       } else {
-                        Navigator.pushReplacement(
+                        Navigator.push(
                             context,
                             MaterialPageRoute(
                                 builder: (_) => const RegisterScreen()));
@@ -564,12 +570,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 }
 
 class _OnboardData {
-  final IconData icon;
+  final String imagePath;
   final String title;
   final String subtitle;
   final Color color;
   const _OnboardData(
-      {required this.icon,
+      {required this.imagePath,
       required this.title,
       required this.subtitle,
       required this.color});

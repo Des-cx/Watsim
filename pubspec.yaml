@@ -29,6 +29,9 @@ flutter:
     - assets/images/Partner_1 (1).png
     - assets/images/Partner_1 (2).png
     - assets/images/Partner_1 (3).png
+    - assets/images/onboard_oscar.jpg
+    - assets/images/onboard_hisense.jpg
+    - assets/images/onboard_mwad.jpg
   fonts:
     - family: DM Sans
       fonts:
